@@ -1,7 +1,7 @@
 """Layout bugs that other people reported against PyTorch: an answer key that restride had no part in.
 
 Collected on 20 December 2026 by searching the issue tracker for silent errors that mention strides, non-contiguous,
-expanded or transposed tensors, opened since March 2026. Kept: single operators on ordinary tensors, on the CPU or an
+expanded or transposed tensors, opened since February 2026. Kept: single operators on ordinary tensors, on the CPU or an
 Apple GPU, that go wrong in PyTorch 2.16.0 on an M4 Mac. Left out: CUDA, torch.compile, distributed and sparse tensors,
 ``out=`` buffers that overlap an input, copies between devices, and reports that do not reproduce here.
 

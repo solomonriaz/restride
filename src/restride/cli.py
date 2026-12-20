@@ -44,7 +44,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     h.add_argument("--device", default="cpu")
     h.add_argument("--dtype", action="append", help="repeatable; default float32")
-    h.add_argument("--samples", type=int, default=8, help="argument sets per operator (default 8)")
+    h.add_argument(
+        "--samples",
+        type=int,
+        default=8,
+        help="argument sets per operator, out of those that come with PyTorch (default 8)",
+    )
+    h.add_argument("--shapes", type=int, default=16, help="argument sets of other shapes, per operator (default 16)")
     h.add_argument("--layouts", type=int, default=8, help="random layouts per argument set and mode (default 8)")
     h.add_argument("--jobs", type=int, default=4)
     h.add_argument("--seed", type=int, default=0)
@@ -76,7 +82,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if live:
             print(f"\r\033[K{done} operators, {name}", end="", file=sys.stderr)
 
-    r = hunt(a.ops or None, a.device, a.dtype or ["float32"], a.seed, a.samples, a.layouts, a.jobs, progress)
+    dtypes = a.dtype or ["float32"]
+    r = hunt(a.ops or None, a.device, dtypes, a.seed, a.samples, a.shapes, a.layouts, a.jobs, progress)
     if live:
         print("\r\033[K", end="", file=sys.stderr)
     if a.json:
@@ -86,6 +93,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"PyTorch {r['torch']} on {a.device}: {r['operators']} operators, {r['cases']:,} comparisons, {time.time() - began:.0f} s"
     )
-    print(table(fresh) or "no findings")
+    print(table(fresh) or ("nothing new" if a.baseline else "no findings"))
+    if gone := sorted({f"{op} ({mode})" for op, mode, _ in known - {_key(f) for f in r["findings"]}}):
+        print(f"in {a.baseline} but not seen this time: {', '.join(gone)}")
     silent = any(f["kind"] != "refuses" for f in fresh)
     return int(a.fail_on != "never" and (silent or (a.fail_on == "any" and bool(fresh))))

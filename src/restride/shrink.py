@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import torch
 
 from .arena import Layout, natural, simpler
-from .oracle import Call, Failure, Layouts, Oracle, Skip, _run
+from .oracle import REFUSALS, Call, Failure, Layouts, Oracle, Skip, run
 
 
 def _still_fails(oracle: Oracle, call: Call, layouts: Layouts, like: Failure) -> Failure | None:
@@ -15,8 +15,8 @@ def _still_fails(oracle: Oracle, call: Call, layouts: Layouts, like: Failure) ->
     pointing past the end for instance. GPUs do not always check that, so the CPU is asked first."""
     try:
         if oracle.device != "cpu":
-            _run(call, {}, 0, "cpu")
-    except Exception:
+            run(call, {}, 0, "cpu")
+    except REFUSALS:
         return None
     try:
         f = oracle.check(call, layouts)

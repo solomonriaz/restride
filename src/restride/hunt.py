@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import multiprocessing as mp
 import random
+import re
 import shutil
 import tempfile
 import time
@@ -18,7 +19,7 @@ from typing import Any
 import torch
 
 from .arena import Layout, draw
-from .catalogue import LAST_ONE_WINS, TIES, Operator, operators, variant
+from .catalogue import LAST_ONE_WINS, MOVES, TIES, UNDEFINED_IF_EQUAL, Operator, operators, reshaped, variant
 from .oracle import Call, Failure, Layouts, Oracle, Skip
 from .report import script
 from .shrink import shrink
@@ -47,6 +48,11 @@ def random_layouts(call: Call, rng: random.Random) -> Layouts:
         slots = [i for i in slots if leaves[i] is not call.kwargs["out"]]
     updated = call.updated()
     out: Layouts = {}
+    if any(leaves[i].dim() in (4, 5) for i in slots) and rng.random() < 0.15:  # the whole model, as people do
+        loose = rng.random() < 0.5
+        out = {i: Layout.channels_last(tuple(leaves[i].shape)) for i in slots if leaves[i].dim() in (4, 5)}
+        out = {i: v.loosened(rng) if loose else v for i, v in out.items()}
+        return {i: v for i, v in out.items() if not v.is_plain}
     for i in slots:
         if rng.random() < (1 if len(slots) == 1 else 0.6):
             writable = (call.mode == "inplace" and i == slots[0]) or i in updated
@@ -62,6 +68,8 @@ def _ambiguous(call: Call, layouts: Layouts) -> bool:
     if LAST_ONE_WINS.match(call.name):
         targets = [t for t in (call.leaves()[0][i] for i in call.slots()) if t.dtype in (torch.int32, torch.int64)]
         return any(t.unique().numel() < t.numel() for t in targets)
+    if UNDEFINED_IF_EQUAL.match(call.name):
+        return any(v.shares_cells for v in layouts.values())
     if not TIES.match(call.name):
         return False
     if any(v.shares_cells for v in layouts.values()):
@@ -78,19 +86,52 @@ def _values_only(call: Call) -> Call:
     return replace(call, fn=lambda *a, **k: (lambda r: r[0] if isinstance(r, tuple) else r)(fn(*a, **k)))
 
 
+# A refusal of made-up shapes means nothing, they may just be wrong, unless it is the layout that is complained about.
+ABOUT_LAYOUT = re.compile(r"view size|contiguous|stride|memory.?format|\.reshape\(|overlap|out of bounds for storage")
+
+
+def _convincing(f: Failure) -> bool:
+    """Whether a failure on made-up shapes says anything. It does not if the shapes may simply be wrong: if the
+    operator leaves contiguous tensors too, or refuses for a reason other than the layout."""
+    if f.kind == "refuses":
+        return bool(ABOUT_LAYOUT.search(f.detail))
+    return bool(f.layouts) or "out of bounds" not in f.kind
+
+
+def _family(calls: list[Call], shapes: int, rng: random.Random) -> Iterator[tuple[Call, bool]]:
+    """The calls, and then up to ``shapes`` others like them with tensors of other shapes, which are marked as such.
+
+    Goes through every way to change one dimension before it repeats any, each time with another of the calls."""
+    yield from ((c, False) for c in calls)
+    rank = max((c.leaves()[0][i].dim() for c in calls for i in c.slots()), default=0)
+    ways: list[tuple[str, int]] = []
+    tries = 0
+    while rank and shapes and tries < 8 * shapes:
+        if not ways:
+            ways = [(move, d) for move in MOVES for d in range(rank)]
+            rng.shuffle(ways)
+        tries += 1
+        if new := reshaped(rng.choice(calls), *ways.pop(), rng):
+            if rng.random() < 0.3:
+                new = reshaped(new, rng.choice(MOVES), rng.randrange(rank), rng) or new
+            shapes -= 1
+            yield new, True
+
+
 def examine(
     op: Operator,
     device: str,
     dtypes: Sequence[torch.dtype],
     rng: random.Random,
     samples: int,
+    shapes: int,
     layouts: int,
     log: Any = None,
 ) -> Iterator[tuple[str, Any]]:
-    """Yields ("case", None) per comparison, ("skip", reason) and ("failure", (Failure, public name))."""
+    """Yields ("case", None) per comparison, ("skip", reason) and ("failure", (as called, as judged, made up))."""
     oracle = Oracle(device)
     for dtype in dtypes:
-        for call in op.calls(dtype, samples):
+        for call, made_up in _family(list(op.calls(dtype, samples)), shapes, rng):
             for mode in op.modes(device):
                 if mode == "grad" and not dtype.is_floating_point:
                     continue
@@ -109,8 +150,8 @@ def examine(
                         yield "skip", str(e).split(":")[0]
                         break
                     yield "case", None
-                    if f:
-                        yield "failure", (Failure(v, f.layouts, f.kind, f.detail, f.device, f.got, f.want), f)
+                    if f and (not made_up or _convincing(f)):
+                        yield "failure", (replace(f, call=v), f, made_up)
 
 
 def _work(*args: Any) -> None:
@@ -124,7 +165,15 @@ def _work(*args: Any) -> None:
 
 
 def _examine_all(
-    names: list[str], device: str, dtypes: list[str], seed: int, samples: int, layouts: int, path: str, queue: Any
+    names: list[str],
+    device: str,
+    dtypes: list[str],
+    seed: int,
+    samples: int,
+    shapes: int,
+    layouts: int,
+    path: str,
+    queue: Any,
 ) -> None:
     torch.set_num_threads(1)
     warnings.simplefilter("ignore")
@@ -139,18 +188,20 @@ def _examine_all(
         skips: dict[str, int] = {}
         found: dict[tuple[str, str], list[Any]] = {}
         rng = random.Random(f"{seed}/{name}")
-        for what, data in examine(op, device, [getattr(torch, d) for d in dtypes], rng, samples, layouts, log):
+        for what, data in examine(op, device, [getattr(torch, d) for d in dtypes], rng, samples, shapes, layouts, log):
             if what == "case":
                 cases += 1
             elif what == "skip":
                 skips[data] = skips.get(data, 0) + 1
             else:
-                call, judged = data
+                call, judged, made_up = data
                 key = (call.call.mode, judged.kind)
-                found.setdefault(key, [0, judged, call.call])[0] += 1
+                found.setdefault(key, [0, judged, made_up])[0] += 1
         results = []
-        for (mode, kind), (n, f, _) in found.items():
+        for (mode, kind), (n, f, made_up) in found.items():
             small = shrink(f)
+            if made_up and not _convincing(small):  # it fails in contiguous tensors as well
+                continue
             results.append(
                 Finding(
                     name,
@@ -178,6 +229,7 @@ class _Worker:
     def __init__(self, shard: list[str], options: tuple[Any, ...], folder: Path) -> None:
         context = mp.get_context("spawn")
         self.left, self.heard = list(shard), time.time()
+        self.fresh = True  # still at its first operator, so no other can have corrupted its memory
         self.path = folder / f"{time.time_ns()}.json"
         self.queue: Any = context.Queue()
         self.process = context.Process(target=_work, args=(shard, *options, str(self.path), self.queue), daemon=True)
@@ -202,19 +254,22 @@ def hunt(
     dtypes: Sequence[str] = ("float32",),
     seed: int = 0,
     samples: int = 8,
+    shapes: int = 16,
     layouts: int = 6,
     jobs: int = 4,
     progress: Callable[[str, int, list[dict[str, Any]]], None] | None = None,
     patience: float = 180.0,
 ) -> dict[str, Any]:
-    """Checks operators by name (default: all that are not exempt). An operator that crashes or hangs its
-    process is reported as such, and the hunt goes on."""
+    """Checks operators by name (default: all that are not exempt).
+
+    An operator that crashes or hangs its process is tried again in a fresh one, because memory may have been
+    corrupted by another that ran before it. If that dies too it is reported, and the hunt goes on."""
     known = {o.name: o for o in operators()}
     if unknown := set(names or ()) - set(known):
         raise ValueError(f"not in PyTorch's test catalogue: {', '.join(sorted(unknown))}")
     todo = [n for n in (names or known) if names or not known[n].exempt]
     cases, skipped, findings, untested = 0, dict[str, int](), list[dict[str, Any]](), list[str]()
-    options = (device, list(dtypes), seed, samples, layouts)
+    options = (device, list(dtypes), seed, samples, shapes, layouts)
     folder = Path(tempfile.mkdtemp(prefix="restride-"))
     workers = [_Worker(shard, options, folder) for i in range(jobs) if (shard := todo[i::jobs])]
 
@@ -237,6 +292,7 @@ def hunt(
                 else:
                     name, n, skips, found = item
                     w.left.remove(name)
+                    w.fresh = False
                     cases += n
                     if not n:
                         untested.append(name)
@@ -250,11 +306,10 @@ def hunt(
             elif hung or (not w.process.is_alive() and w.queue.empty()):
                 w.stop()
                 workers.remove(w)
-                name = w.left.pop(0)
-                detail = f"exit code {w.process.exitcode}; last case {w.last_case()}"
-                tell(
-                    name, 0, [Finding(name, "", "hangs" if hung else "crashes", "", device, [], detail, 1, "").asdict()]
-                )
+                if w.fresh:
+                    name, kind = w.left.pop(0), "hangs" if hung else "crashes"
+                    detail = f"exit code {w.process.exitcode}; last case {w.last_case()}"
+                    tell(name, 0, [Finding(name, "", kind, "", device, [], detail, 1, "").asdict()])
                 if w.left:
                     workers.append(_Worker(w.left, options, folder))
     shutil.rmtree(folder, ignore_errors=True)
@@ -264,6 +319,7 @@ def hunt(
         dtypes=list(dtypes),
         seed=seed,
         samples=samples,
+        shapes=shapes,
         layouts=layouts,
         operators=len(todo),
         exempt=sum(bool(o.exempt) for o in known.values()),

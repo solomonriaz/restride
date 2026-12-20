@@ -47,6 +47,19 @@ class Layout:
     def plain(shape: tuple[int, ...]) -> Layout:
         return Layout(tuple(shape), natural(tuple(shape)))
 
+    @staticmethod
+    def channels_last(shape: tuple[int, ...]) -> Layout:
+        """(batch, channels, height, width) with the channels of a pixel side by side, as vision models like it."""
+        order = (0, *range(2, len(shape)), 1)
+        stride = dict(zip(order, natural(tuple(shape[d] for d in order))))
+        return Layout(tuple(shape), tuple(stride[d] for d in range(len(shape))))
+
+    def loosened(self, rng: random.Random) -> Layout:
+        """The same cells, with other strides where they mean nothing: in dimensions of size 1. PyTorch makes such
+        tensors all the time, by slicing and transposing, and kernels that ask for a stride there get nonsense."""
+        s = tuple(rng.choice([0, 1, 1, 2, 7, s, s]) if n == 1 else s for n, s in zip(self.shape, self.stride))
+        return replace(self, stride=s)
+
     @property
     def is_plain(self) -> bool:
         return self.offset == 0 and self.stride == natural(self.shape)

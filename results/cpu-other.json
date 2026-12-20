@@ -8,29 +8,27 @@
  ],
  "seed": 2,
  "samples": 6,
- "layouts": 6,
+ "shapes": 12,
+ "layouts": 8,
  "operators": 594,
  "exempt": 110,
- "cases": 38626,
+ "cases": 178241,
  "skipped": {
   "AssertionError": 11,
-  "NotImplementedError": 2825,
-  "RuntimeError": 647,
-  "TypeError": 147,
+  "NotImplementedError": 2864,
+  "RuntimeError": 1903,
+  "TypeError": 149,
   "ValueError": 15,
-  "_LinAlgError": 25,
-  "ill-conditioned": 73,
-  "the target has the wrong shape": 69
+  "_LinAlgError": 71,
+  "ill-conditioned": 257,
+  "the target has the wrong shape": 188
  },
  "untested": [
-  "arange",
   "broadcast_shapes",
   "cdist",
   "complex",
-  "eye",
   "frac",
   "frexp",
-  "full",
   "grid_sampler_2d",
   "grid_sampler_3d",
   "histc",
@@ -38,10 +36,8 @@
   "hypot",
   "igamma",
   "igammac",
-  "linspace",
   "log_softmax",
   "logaddexp2",
-  "logspace",
   "masked.log_softmax",
   "masked.softmax",
   "masked.softmin",
@@ -75,7 +71,6 @@
   "nn.functional.hinge_embedding_loss",
   "nn.functional.huber_loss",
   "nn.functional.instance_norm",
-  "nn.functional.interpolate.area",
   "nn.functional.interpolate.bicubic",
   "nn.functional.interpolate.bilinear",
   "nn.functional.interpolate.inter-area",
@@ -90,7 +85,6 @@
   "nn.functional.linear_cross_entropy.chunked",
   "nn.functional.linear_cross_entropy.chunked_none",
   "nn.functional.logsigmoid",
-  "nn.functional.max_pool1d",
   "nn.functional.max_pool2d",
   "nn.functional.max_pool3d",
   "nn.functional.max_unpool1d",
@@ -116,7 +110,6 @@
   "nn.functional.softshrink",
   "nn.functional.upsample_bilinear",
   "nn.functional.upsample_nearest",
-  "ones",
   "polar",
   "quantile",
   "round.decimals_0",
@@ -134,13 +127,23 @@
   "signal.windows.hann",
   "signal.windows.kaiser",
   "signal.windows.nuttall",
-  "slice_scatter",
   "softmax",
   "tril_indices",
-  "triu_indices",
-  "zeros"
+  "triu_indices"
  ],
  "findings": [
+  {
+   "op": "cov",
+   "mode": "plain",
+   "kind": "modifies its input",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [],
+   "detail": "tensor 0 changed",
+   "cases": 15,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8])\ny = torch.tensor([1.0])\n\nbefore = [plain(x), plain(y)]\ntorch.cov(x, correction=1, fweights=None, aweights=y)\nprint([x, y])\nprint(before)  # what the arguments were\n",
+   "tensors": []
+  },
   {
    "op": "diagonal_scatter",
    "mode": "plain",
@@ -151,8 +154,8 @@
     "overlapping"
    ],
    "detail": "off by 1e+10 of the largest value",
-   "cases": 1,
-   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 0, 5, 5, 2, 3074457345618258602]).as_strided((3, 3), (1, 1), 0)\ny = torch.tensor([-4, 0, -6])\n\nprint(torch.diagonal_scatter(x, y))\nprint(torch.diagonal_scatter(plain(x), plain(y)))  # same numbers, contiguous\n",
+   "cases": 3,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 0, 5, 5, 2, 3074457345618258602]).as_strided((3, 3), (1, 1), 0)\ny = torch.tensor([-6, -6, -6])\n\nprint(torch.diagonal_scatter(x, y))\nprint(torch.diagonal_scatter(plain(x), plain(y)))  # same numbers, contiguous\n",
    "tensors": [
     {
      "shape": [
@@ -177,7 +180,7 @@
     "unit dimension with an odd stride"
    ],
    "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
-   "cases": 8,
+   "cases": 75,
    "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([[-8, 6], [5, 5]])\ny = torch.tensor([1, -7, 3074457345618258602]).as_strided((2, 1), (1, 10), 0)\n\nprint(torch.kron(x, y))\nprint(torch.kron(plain(x), plain(y)))  # same numbers, contiguous\n",
    "tensors": [
     {
@@ -203,7 +206,7 @@
     "transposed"
    ],
    "detail": "RuntimeError: The size of tensor a (2) must match the size of tensor b (4) at non-singleton dimension 1",
-   "cases": 2,
+   "cases": 4,
    "script": "import torch\n\nx = torch.tensor([[[-8], [1]], [[1], [-6]]])\ny = torch.tensor([5])\nbuffer = torch.zeros(5, dtype=torch.int64)\nout = buffer.as_strided((2, 2), (1, 2), 0)\n\nright = torch.matmul(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.matmul(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
@@ -230,14 +233,46 @@
    ],
    "detail": "cells around tensor -1 were overwritten",
    "cases": 2,
-   "script": "import torch\n\nx = torch.tensor([5])\ny = torch.tensor([[1, -5]])\nbuffer = torch.zeros(4, dtype=torch.int64)\nout = buffer.as_strided((2,), (2,), 0)\n\nright = torch.matmul(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.matmul(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "script": "import torch\n\nx = torch.tensor([-8])\ny = torch.tensor([[1, -5]])\nbuffer = torch.zeros(5, dtype=torch.int64)\nout = buffer.as_strided((2,), (3,), 0)\n\nright = torch.matmul(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.matmul(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
       2
      ],
      "stride": [
+      3
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "matrix_exp",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "complex64",
+   "device": "cpu",
+   "layout": [
+    "overlapping"
+   ],
+   "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
+   "cases": 6,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([(-8.478373527526855-1.765825867652893j), (4.550469398498535+7.178959369659424j), (8.963968276977539+6.169381141662598j), (-8.338794708251953-8.19182014465332j), (-5.3852715492248535+1.0978699922561646j), (1234+0j)], dtype=torch.complex64).as_strided((2, 2, 1, 2, 2), (1, 1, 4, 1, 1), 0)\n\nprint(torch.matrix_exp(x))\nprint(torch.matrix_exp(plain(x)))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      2,
+      1,
+      2,
       2
+     ],
+     "stride": [
+      1,
+      1,
+      4,
+      1,
+      1
      ],
      "offset": 0
     }
@@ -253,8 +288,8 @@
     "expanded"
    ],
    "detail": "the result depends on what lies around the tensor",
-   "cases": 2,
-   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([0, 5, 8, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.median(x, dim=-1, keepdim=False))\nprint(torch.median(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
+   "cases": 4,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([0, 5, 8, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.median(x, dim=-1, keepdim=False))\nprint(torch.median(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
    "tensors": [
     {
      "shape": [
@@ -279,8 +314,8 @@
     "expanded"
    ],
    "detail": "the result depends on what lies around the tensor",
-   "cases": 3,
-   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([0, 5, 8, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.nanmedian(x, dim=-1, keepdim=False))\nprint(torch.nanmedian(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
+   "cases": 7,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([8, 8, 8, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.nanmedian(x, dim=-1, keepdim=False))\nprint(torch.nanmedian(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
    "tensors": [
     {
      "shape": [
@@ -306,8 +341,8 @@
     "transposed"
    ],
    "detail": "cells around tensor -1 were overwritten",
-   "cases": 16,
-   "script": "import torch\n\nx = torch.tensor([[[-8, 6, 9, 0], [5, 5, 7, 6], [1, -5, 2, -1], [-4, 0, -6, 3]], [[1, -7, -4, -6], [-1, -5, 2, -6], [6, 9, 9, 2], [9, 1, 7, 8]], [[1, -1, -2, -3], [-2, 6, -1, -5], [-6, 2, 3, -2], [-3, -3, -5, 7]], [[5, 0, -4, 1], [-4, -1, -2, 7], [3, -1, 1, -3], [1, -9, -6, -1]]])\nbuffer = torch.zeros(56, dtype=torch.int64)\nout = buffer.as_strided((4, 2, 4), (1, 6, 15), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 42,
+   "script": "import torch\n\nx = torch.tensor([[[9, 2, -5, -2], [9, 2, -5, -2], [9, 2, -5, -2], [9, 2, -5, -2]], [[-7, -4, 4, 7], [-7, -4, 4, 7], [-7, -4, 4, 7], [-7, -4, 4, 7]], [[5, -5, -9, -5], [5, -5, -9, -5], [5, -5, -9, -5], [5, -5, -9, -5]], [[-5, 4, 5, 5], [-5, 4, 5, 5], [-5, 4, 5, 5], [-5, 4, 5, 5]]])\nbuffer = torch.zeros(57, dtype=torch.int64)\nout = buffer.as_strided((4, 2, 4), (16, 1, 2), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
@@ -316,9 +351,9 @@
       4
      ],
      "stride": [
+      16,
       1,
-      6,
-      15
+      2
      ],
      "offset": 0
     }
@@ -334,19 +369,19 @@
     "transposed"
    ],
    "detail": "off by 1e+10 of the largest value",
-   "cases": 21,
-   "script": "import torch\n\nx = torch.tensor([[[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]]])\nbuffer = torch.zeros(33, dtype=torch.int64)\nout = buffer.as_strided((4, 2, 4), (8, 1, 2), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 61,
+   "script": "import torch\n\nx = torch.tensor([[[-8, 6, 9, 0, 0], [5, 5, 7, 6, 5], [1, -5, 2, -1, 8], [-4, 0, -6, 3, -5], [9, 2, -5, -2, -2]], [[1, -7, -4, -6, -7], [-1, -5, 2, -6, -6], [6, 9, 9, 2, 5], [9, 1, 7, 8, -5], [-7, -4, 4, 7, 5]], [[1, -1, -2, -3, 7], [-2, 6, -1, -5, -9], [-6, 2, 3, -2, 1], [-3, -3, -5, 7, 4], [5, -5, -9, -5, -4]], [[5, 0, -4, 1, -2], [-4, -1, -2, 7, 2], [3, -1, 1, -3, -3], [1, -9, -6, -1, -8], [-5, 4, 5, 5, 4]], [[1, 2, -8, 8, 5], [5, -7, -8, 7, 0], [6, -6, 8, 5, -2], [-4, 8, -7, 1, -4], [0, -8, 4, 0, -9]]])\nbuffer = torch.zeros(51, dtype=torch.int64)\nout = buffer.as_strided((5, 2, 5), (1, 25, 5), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
-      4,
+      5,
       2,
-      4
+      5
      ],
      "stride": [
-      8,
       1,
-      2
+      25,
+      5
      ],
      "offset": 0
     }
@@ -359,26 +394,25 @@
    "dtype": "int64",
    "device": "cpu",
    "layout": [
-    "gaps",
-    "transposed"
+    "gaps"
    ],
    "detail": "cells around tensor -1 were overwritten",
-   "cases": 10,
-   "script": "import torch\n\nx = torch.tensor([[[[[-5, -5, -5, -5], [-5, -5, -5, -5], [5, 5, 5, 5], [-2, -2, -2, -2]], [[7, 7, 7, 7], [1, 1, 1, 1], [-9, -9, -9, -9], [-5, -5, -5, -5]], [[4, 4, 4, 4], [8, 8, 8, 8], [-8, -8, -8, -8], [-6, -6, -6, -6]], [[-4, -4, -4, -4], [-4, -4, -4, -4], [0, 0, 0, 0], [-2, -2, -2, -2]]]]])\nbuffer = torch.zeros(174, dtype=torch.int64)\nout = buffer.as_strided((1, 1, 5, 5, 5), (125, 125, 5, 37, 1), 0)\n\nright = torch.nn.functional.avg_pool3d(x, 2, stride=1, padding=1, ceil_mode=True, count_include_pad=False, divisor_override=2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, 2, stride=1, padding=1, ceil_mode=True, count_include_pad=False, divisor_override=2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 21,
+   "script": "import torch\n\nx = torch.tensor([[[[[-8, 6, 9, 0, 0], [5, 5, 7, 6, 5], [1, -5, 2, -1, 8], [-4, 0, -6, 3, -5], [9, 2, -5, -2, -2]], [[1, -7, -4, -6, -7], [-1, -5, 2, -6, -6], [6, 9, 9, 2, 5], [9, 1, 7, 8, -5], [-7, -4, 4, 7, 5]], [[1, -1, -2, -3, 7], [-2, 6, -1, -5, -9], [-6, 2, 3, -2, 1], [-3, -3, -5, 7, 4], [5, -5, -9, -5, -4]], [[5, 0, -4, 1, -2], [-4, -1, -2, 7, 2], [3, -1, 1, -3, -3], [1, -9, -6, -1, -8], [-5, 4, 5, 5, 4]], [[1, 2, -8, 8, 5], [5, -7, -8, 7, 0], [6, -6, 8, 5, -2], [-4, 8, -7, 1, -4], [0, -8, 4, 0, -9]]]]])\nbuffer = torch.zeros(71, dtype=torch.int64)\nout = buffer.as_strided((1, 1, 4, 3, 4), (48, 48, 18, 6, 1), 0)\n\nright = torch.nn.functional.avg_pool3d(x, (2, 3, 4), stride=(1, 2, 2), padding=(0, 1, 2), ceil_mode=True, count_include_pad=True, divisor_override=2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, (2, 3, 4), stride=(1, 2, 2), padding=(0, 1, 2), ceil_mode=True, count_include_pad=True, divisor_override=2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
       1,
       1,
-      5,
-      5,
-      5
+      4,
+      3,
+      4
      ],
      "stride": [
-      125,
-      125,
-      5,
-      37,
+      48,
+      48,
+      18,
+      6,
       1
      ],
      "offset": 0
@@ -395,8 +429,8 @@
     "transposed"
    ],
    "detail": "off by 1e+10 of the largest value",
-   "cases": 9,
-   "script": "import torch\n\nx = torch.tensor([[[[[-8, 6, 9, 0], [0, 5, 5, 7], [6, 5, 1, -5], [2, -1, 8, -4]], [[0, -6, 3, -5], [9, 2, -5, -2], [-2, 1, -7, -4], [-6, -7, -1, -5]], [[2, -6, -6, 6], [9, 9, 2, 5], [9, 1, 7, 8], [-5, -7, -4, 4]]], [[[7, 5, 1, -1], [-2, -3, 7, -2], [6, -1, -5, -9], [-6, 2, 3, -2]], [[1, -3, -3, -5], [7, 4, 5, -5], [-9, -5, -4, 5], [0, -4, 1, -2]], [[-4, -1, -2, 7], [2, 3, -1, 1], [-3, -3, 1, -9], [-6, -1, -8, -5]]], [[[4, 5, 5, 4], [1, 2, -8, 8], [5, 5, -7, -8], [7, 0, 6, -6]], [[8, 5, -2, -4], [8, -7, 1, -4], [0, -8, 4, 0], [-9, -6, 9, -2]], [[-5, 2, 7, 0], [6, 1, -3, 3], [0, 0, -4, 5], [-5, -8, 6, 2]]]], [[[[5, 2, 1, -7], [-3, -5, -4, 2], [-9, 5, -7, -9], [6, -9, 2, -1]], [[4, 2, -8, -6], [-3, 5, 2, 5], [-4, -6, 5, -8], [0, 3, 8, -9]], [[-4, -3, -8, 0], [8, 5, 4, 2], [-4, 3, -5, -1], [7, -7, 5, 9]]], [[[-7, 0, 5, -8], [-2, 5, 7, -5], [-6, -1, -5, -3], [2, -5, -1, -1]], [[0, 5, 5, 0], [8, 8, -5, -6], [0, -3, 3, 0], [2, -8, -1, 2]], [[7, -6, 4, 8], [4, -1, -4, -6], [-6, -5, 4, 2], [-1, -8, -2, 6]]], [[[7, 7, 5, -4], [-3, 7, 5, 8], [-2, 5, 5, 1], [-7, -4, -3, -1]], [[-9, 0, -1, 1], [-5, -1, -9, 6], [3, 1, 8, 1], [7, -7, 0, 1]], [[7, -6, -1, 8], [7, -5, 2, 7], [-1, 0, -6, 3], [-5, 6, -4, -4]]]]])\nbuffer = torch.zeros(25, dtype=torch.int64)\nout = buffer.as_strided((2, 3, 1, 2, 2), (6, 2, 4, 12, 1), 0)\n\nright = torch.nn.functional.avg_pool3d(x, (2, 2, 2))\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, (2, 2, 2), out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 46,
+   "script": "import torch\n\nx = torch.tensor([[[[[-8, 6, 9, 0], [0, 5, 5, 7], [6, 5, 1, -5], [2, -1, 8, -4]], [[0, -6, 3, -5], [9, 2, -5, -2], [-2, 1, -7, -4], [-6, -7, -1, -5]], [[2, -6, -6, 6], [9, 9, 2, 5], [9, 1, 7, 8], [-5, -7, -4, 4]]], [[[7, 5, 1, -1], [-2, -3, 7, -2], [6, -1, -5, -9], [-6, 2, 3, -2]], [[1, -3, -3, -5], [7, 4, 5, -5], [-9, -5, -4, 5], [0, -4, 1, -2]], [[-4, -1, -2, 7], [2, 3, -1, 1], [-3, -3, 1, -9], [-6, -1, -8, -5]]], [[[4, 5, 5, 4], [1, 2, -8, 8], [5, 5, -7, -8], [7, 0, 6, -6]], [[8, 5, -2, -4], [8, -7, 1, -4], [0, -8, 4, 0], [-9, -6, 9, -2]], [[-5, 2, 7, 0], [6, 1, -3, 3], [0, 0, -4, 5], [-5, -8, 6, 2]]]], [[[[5, 2, 1, -7], [-3, -5, -4, 2], [-9, 5, -7, -9], [6, -9, 2, -1]], [[4, 2, -8, -6], [-3, 5, 2, 5], [-4, -6, 5, -8], [0, 3, 8, -9]], [[-4, -3, -8, 0], [8, 5, 4, 2], [-4, 3, -5, -1], [7, -7, 5, 9]]], [[[-7, 0, 5, -8], [-2, 5, 7, -5], [-6, -1, -5, -3], [2, -5, -1, -1]], [[0, 5, 5, 0], [8, 8, -5, -6], [0, -3, 3, 0], [2, -8, -1, 2]], [[7, -6, 4, 8], [4, -1, -4, -6], [-6, -5, 4, 2], [-1, -8, -2, 6]]], [[[7, 7, 5, -4], [-3, 7, 5, 8], [-2, 5, 5, 1], [-7, -4, -3, -1]], [[-9, 0, -1, 1], [-5, -1, -9, 6], [3, 1, 8, 1], [7, -7, 0, 1]], [[7, -6, -1, 8], [7, -5, 2, 7], [-1, 0, -6, 3], [-5, 6, -4, -4]]]]])\nbuffer = torch.zeros(25, dtype=torch.int64)\nout = buffer.as_strided((2, 3, 1, 2, 2), (12, 1, 4, 6, 3), 0)\n\nright = torch.nn.functional.avg_pool3d(x, (2, 2, 2))\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, (2, 2, 2), out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
@@ -407,11 +441,11 @@
       2
      ],
      "stride": [
-      6,
-      2,
-      4,
       12,
-      1
+      1,
+      4,
+      6,
+      3
      ],
      "offset": 0
     }
@@ -424,23 +458,22 @@
    "dtype": "int64",
    "device": "cpu",
    "layout": [
-    "gaps",
     "transposed"
    ],
    "detail": "RuntimeError: The size of tensor a (2) must match the size of tensor b (4) at non-singleton dimension 1",
    "cases": 11,
-   "script": "import torch\n\nx = torch.tensor([[[1, 1], [-1, -2]], [[-1, 1], [0, 0]]])\ny = torch.tensor([[0, 0], [-2, -2]])\nz = torch.tensor([1, 0])\nbuffer = torch.zeros(11, dtype=torch.int64)\nout = buffer.as_strided((2, 2, 2), (1, 2, 6), 0)\n\nright = torch.nn.functional.linear(x, y, z)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, z, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "script": "import torch\n\nx = torch.tensor([[[1, 1], [-1, -2]], [[-1, 1], [0, 0]]])\ny = torch.tensor([[0, 0]])\nz = torch.tensor([1])\nbuffer = torch.zeros(5, dtype=torch.int64)\nout = buffer.as_strided((2, 2, 1), (1, 2, 1), 0)\n\nright = torch.nn.functional.linear(x, y, z)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, z, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
       2,
       2,
-      2
+      1
      ],
      "stride": [
       1,
       2,
-      6
+      1
      ],
      "offset": 0
     }
@@ -456,8 +489,8 @@
     "gaps"
    ],
    "detail": "cells around tensor -1 were overwritten",
-   "cases": 2,
-   "script": "import torch\n\nx = torch.tensor([1, 1])\ny = torch.tensor([[1, -1], [-2, -2]])\nbuffer = torch.zeros(4, dtype=torch.int64)\nout = buffer.as_strided((2,), (2,), 0)\n\nright = torch.nn.functional.linear(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 7,
+   "script": "import torch\n\nx = torch.tensor([1])\ny = torch.tensor([[-1], [-2]])\nz = torch.tensor([0, -2])\nbuffer = torch.zeros(4, dtype=torch.int64)\nout = buffer.as_strided((2,), (2,), 0)\n\nright = torch.nn.functional.linear(x, y, z)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, z, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
      "shape": [
@@ -471,8 +504,8 @@
    ]
   },
   {
-   "op": "take_along_dim",
-   "mode": "out",
+   "op": "nn.functional.local_response_norm",
+   "mode": "plain",
    "kind": "refuses",
    "dtype": "int64",
    "device": "cpu",
@@ -480,17 +513,169 @@
     "transposed"
    ],
    "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
-   "cases": 10,
-   "script": "import torch\n\nx = torch.tensor([[-8, 6, 9, 0, 0], [5, 5, 7, 6, 5], [1, -5, 2, -1, 8], [-4, 0, -6, 3, -5], [9, 2, -5, -2, -2]])\ny = torch.tensor([0, 4, 1, 3, 1, 0, 4, 1, 3, 1, 3074457345618258602]).as_strided((5, 2), (1, 5), 0)\nbuffer = torch.zeros(11, dtype=torch.int64)\nout = buffer.as_strided((10,), (1,), 0)\n\nright = torch.take_along_dim(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.take_along_dim(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "cases": 2,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, -8, 6, 6, 3074457345618258602]).as_strided((1, 1, 1, 2, 2), (4, 4, 4, 1, 2), 0)\n\nprint(torch.nn.functional.local_response_norm(x, 2, beta=0.5))\nprint(torch.nn.functional.local_response_norm(plain(x), 2, beta=0.5))  # same numbers, contiguous\n",
    "tensors": [
     {
      "shape": [
-      5,
+      1,
+      1,
+      1,
+      2,
+      2
+     ],
+     "stride": [
+      4,
+      4,
+      4,
+      1,
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.pixel_shuffle",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "unit dimension with an odd stride"
+   ],
+   "detail": "RuntimeError: Unsupported memory format. Supports only ChannelsLast, Contiguous",
+   "cases": 4,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 0, 6, 2, 0, 9, -2, -6, 2, 3074457345618258602]).as_strided((1, 1, 9, 1, 1), (9, 1, 1, 1, 1), 0)\n\nprint(torch.nn.functional.pixel_shuffle(x, upscale_factor=3))\nprint(torch.nn.functional.pixel_shuffle(plain(x), upscale_factor=3))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      1,
+      1,
+      9,
+      1,
+      1
+     ],
+     "stride": [
+      9,
+      1,
+      1,
+      1,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.pixel_unshuffle",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "unit dimension with an odd stride"
+   ],
+   "detail": "RuntimeError: Unsupported memory format. Supports only ChannelsLast, Contiguous",
+   "cases": 8,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 6, 9, 5, 7, 6, 2, -1, 8, 3074457345618258602]).as_strided((1, 1, 1, 3, 3), (9, 1, 9, 3, 1), 0)\n\nprint(torch.nn.functional.pixel_unshuffle(x, downscale_factor=3))\nprint(torch.nn.functional.pixel_unshuffle(plain(x), downscale_factor=3))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      1,
+      1,
+      1,
+      3,
+      3
+     ],
+     "stride": [
+      9,
+      1,
+      9,
+      3,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "select_scatter",
+   "mode": "plain",
+   "kind": "wrong result",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "overlapping"
+   ],
+   "detail": "off by 1e+10 of the largest value",
+   "cases": 4,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 1, 1, 0, 3074457345618258602]).as_strided((2, 2, 2), (1, 1, 1), 0)\ny = torch.tensor([[-6, 9], [7, 0]])\n\nprint(torch.select_scatter(x, y, 1, -1))\nprint(torch.select_scatter(plain(x), plain(y), 1, -1))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      2,
       2
      ],
      "stride": [
       1,
+      1,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "slice_scatter",
+   "mode": "out",
+   "kind": "wrong result",
+   "dtype": "complex64",
+   "device": "cpu",
+   "layout": [
+    "overlapping"
+   ],
+   "detail": "off by 2 of the largest value",
+   "cases": 1,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([(-8.478373527526855-1.765825867652893j), (-8.308174133300781+0.4580976963043213j), (4.1696858406066895+4.246938705444336j), (-5.810489654541016-8.189823150634766j), (-6.329058647155762+1.9691083431243896j), (3.35517954826355+2.9649245738983154j), (-7.221560478210449-7.1612868309021j), (-5.859903335571289-6.582012176513672j), (2.4489126205444336-0.2914402484893799j), (-4.903938293457031+5.615185260772705j), (8.285224914550781-6.801637649536133j), (-1.3432127237319946+5.851186275482178j), (0.6215794086456299-2.707533359527588j), (-3.3743271827697754-6.684235572814941j), (-8.763230323791504-0.618755578994751j), (0.4586169719696045+2.9258909225463867j), (8.672666549682617+2.9458346366882324j), (5.10202169418335+0.3175445795059204j), (6.287139892578125+7.16048002243042j), (0.09066832065582275-4.700071334838867j), (-0.927595853805542-4.3282880783081055j), (4.562196254730225+7.628887176513672j), (1.6756843328475952+2.2754669189453125j), (-1.3003156185150146+7.750099182128906j), (2.156491756439209-4.3632612228393555j), (4.015612602233887-5.806027412414551j), (-0.5532517433166504+8.645599365234375j), (7.7586188316345215-3.678783893585205j), (-8.181906700134277+5.902318954467773j), (-6.8735671043396+4.009650230407715j), (-7.9163737297058105+4.256900787353516j), (-0.39731884002685547+2.796781063079834j), (5.9265336990356445-2.692516326904297j), (-6.392754554748535-3.402811288833618j), (-7.964770317077637-1.5753589868545532j), (-8.21225643157959+5.606545448303223j), (8.35898208618164-4.447656154632568j), (0.2618222236633301+4.972296237945557j), (-7.759664058685303-0.46556711196899414j), (7.271071434020996+7.72899866104126j), (4.61350154876709+3.13763427734375j), (-4.3151445388793945+7.940136909484863j), (2.007174253463745-6.430782794952393j), (4.862032890319824+1.982855200767517j), (0.5227904319763184-5.9750895500183105j), (-7.389591217041016+4.496350288391113j), (-0.5122482776641846+6.571948528289795j), (-8.136309623718262-2.7480947971343994j), (0.930816650390625-5.366970539093018j), (5.526686191558838+5.371832847595215j), (-0.37771403789520264+7.497071266174316j), (-4.283995151519775+7.967658519744873j), (5.77128791809082-2.743152141571045j), (-1.0275853872299194+4.833071231842041j), (-5.955552101135254-5.698723316192627j), (1234+0j)], dtype=torch.complex64).as_strided((19, 19, 19), (1, 1, 1), 0)\ny = torch.tensor([[[(2.1373579502105713-0.619928240776062j), (-2.375673294067383-0.025473475456237793j), (6.746138572692871+8.485777854919434j), (-5.065951347351074-8.698392868041992j), (4.439319610595703+7.6600422859191895j), (-3.9373412132263184+7.563731670379639j), (-0.4254359006881714+6.531806468963623j), (7.875516891479492+7.281047344207764j), (-1.609022855758667-5.407363414764404j), (-2.0354113578796387+1.2597863674163818j), (1.5823338031768799-5.90790319442749j), (4.596706390380859-6.073890209197998j), (-6.749692916870117-2.8981494903564453j), (3.289297103881836+8.278680801391602j), (-0.032295942306518555-5.163548469543457j), (-3.801581859588623-6.549568176269531j), (-1.286576271057129-4.034392356872559j), (4.341372966766357+7.0258331298828125j), (0.8823459148406982+2.1227495670318604j)], [(5.0581207275390625+1.854741096496582j), (-5.3542609214782715+8.13797378540039j), (-7.197332382202148+5.03000020980835j), (-6.620368003845215+0.49111461639404297j), (3.9591431617736816+1.3713040351867676j), (8.765260696411133-4.7653069496154785j), (-1.6788944005966187-2.775754928588867j), (2.123465061187744-1.2759568691253662j), (8.594165802001953+5.865895748138428j), (-0.6569234132766724+1.5079776048660278j), (2.902484893798828-0.39181602001190186j), (-1.7582470178604126-2.5242440700531006j), (-6.318922996520996-8.481093406677246j), (-1.258385181427002-6.013293743133545j), (0.8417136669158936+8.620471954345703j), (8.34987735748291+1.8833967447280884j), (-7.993741512298584+0.6928757429122925j), (-6.243314743041992-2.9592769145965576j), (8.498948097229004-3.114234447479248j)], [(-7.999309539794922-2.117147922515869j), (0.35926365852355957-8.268548965454102j), (-6.347106456756592-0.6133482456207275j), (-6.155765056610107+5.531935691833496j), (-6.136318206787109-1.88355553150177j), (-5.819831371307373-1.5345615148544312j), (-2.568253755569458-3.586331367492676j), (7.491697311401367-3.576144218444824j), (-4.860106945037842+5.760992050170898j), (-2.720592498779297+1.2944920063018799j), (6.07241153717041+4.93947696685791j), (8.45007610321045-7.364800930023193j), (1.9339263439178467+2.5769729614257812j), (-0.7650089263916016-1.365323781967163j), (-4.8147993087768555-5.5909647941589355j), (-4.54585075378418-3.728186845779419j), (8.043554306030273-3.085547924041748j), (3.806211233139038-4.334563255310059j), (6.109006881713867+0.45668256282806396j)], [(8.424238204956055-8.21850299835205j), (7.222504615783691+2.888611316680908j), (2.56242036819458+3.9504852294921875j), (-6.047167778015137-6.05158805847168j), (3.9595980644226074-3.942396640777588j), (7.349788188934326+6.7441840171813965j), (-3.2732605934143066-5.929523944854736j), (-7.610918045043945+8.7783203125j), (-5.2745866775512695+8.3792724609375j), (8.82526683807373+3.4718234539031982j), (-3.2154922485351562-8.836224555969238j), (-2.0353481769561768-5.763049125671387j), (-7.425323486328125+2.840064525604248j), (-4.688721179962158+2.008723497390747j), (3.065011739730835+1.8728481531143188j), (-7.940648555755615+3.9779725074768066j), (7.660009384155273+3.650622844696045j), (-4.11695671081543-2.7494006156921387j), (2.0901424884796143+2.2415950298309326j)], [(-8.852293014526367+7.154435157775879j), (-3.3311610221862793+4.6288042068481445j), (-8.80312728881836+6.965005874633789j), (-3.0072412490844727+0.4000074863433838j), (5.142446994781494-8.782679557800293j), (4.547792434692383+4.794485092163086j), (-1.452042818069458-7.177663326263428j), (6.778238296508789-6.290814399719238j), (8.551250457763672-1.6643643379211426j), (-6.788359642028809+7.223493576049805j), (-7.204534530639648-5.308443546295166j), (-1.5156701803207397-7.655801296234131j), (-5.6313581466674805-3.0340042114257812j), (3.2120354175567627-2.6425552368164062j), (4.041565418243408+1.8066651821136475j), (-4.315498352050781-3.506363868713379j), (0.06950998306274414+4.514187812805176j), (8.988654136657715+3.113766670227051j), (4.35084867477417-3.8714683055877686j)], [(-0.20662450790405273+7.178075313568115j), (2.888410806655884+2.149824857711792j), (-3.4284071922302246+5.274158477783203j), (7.50079345703125-5.453096389770508j), (5.196352958679199-8.51052188873291j), (-8.663312911987305+8.432182312011719j), (8.766691207885742-2.1474602222442627j), (-8.562703132629395+2.760943651199341j), (8.333234786987305+0.2576744556427002j), (6.51763391494751+5.016916275024414j), (-7.506141662597656+4.023958206176758j), (8.656941413879395+4.448154926300049j), (-2.297774314880371+7.78895902633667j), (-3.785999298095703-6.346240520477295j), (-2.0673651695251465+1.0138964653015137j), (-0.8324579000473022+6.151183128356934j), (5.7425923347473145+3.5264031887054443j), (-0.019398808479309082+1.1239432096481323j), (3.1986641883850098-8.671234130859375j)], [(2.0997543334960938-0.6311527490615845j), (2.440519332885742-8.084197998046875j), (3.2728004455566406+8.177492141723633j), (-5.2096052169799805+1.745780110359192j), (4.5952067375183105-3.703589916229248j), (-0.46272826194763184+6.826035499572754j), (-8.252737998962402+3.5573151111602783j), (3.5181119441986084-8.852391242980957j), (6.959507465362549-1.7905354499816895j), (0.5462125539779663+1.1594610214233398j), (-1.08609938621521-5.278892993927002j), (-2.8306479454040527-8.115882873535156j), (6.279412746429443+3.208685874938965j), (0.9251657724380493-2.4813170433044434j), (1.638086199760437-8.207499504089355j), (2.7216086387634277-4.012390613555908j), (-0.5401389598846436+7.299736976623535j), (-7.456916809082031-2.871735095977783j), (1.202181100845337-5.020998954772949j)], [(-1.7934579849243164+3.431149482727051j), (6.16413688659668+3.2009363174438477j), (-7.924168109893799+4.222996711730957j), (-2.7838969230651855-6.759062767028809j), (7.764153003692627-0.6957671642303467j), (2.3742806911468506+8.720474243164062j), (0.9666284322738647+4.521668910980225j), (2.9376754760742188+7.511172294616699j), (6.979808330535889-3.6702704429626465j), (-3.2287938594818115-3.215561866760254j), (2.9833922386169434-5.083931922912598j), (-6.57497501373291+4.0002946853637695j), (5.826279640197754+6.253607749938965j), (-6.240545272827148+1.4775077104568481j), (0.9590753316879272+0.5501425266265869j), (-3.6790261268615723-6.718476295471191j), (-7.72503137588501-0.19366192817687988j), (4.941799640655518-8.693458557128906j), (1.164499282836914-8.836444854736328j)], [(-4.391654014587402+4.907670021057129j), (7.110583305358887+5.232704162597656j), (2.930830478668213-5.108931064605713j), (-2.447916030883789-5.274343013763428j), (7.564743518829346+6.132375240325928j), (-8.629158020019531+1.2123273611068726j), (5.4390339851379395-6.11565637588501j), (7.916070938110352-6.093348026275635j), (5.638550758361816+6.658360481262207j), (-6.1336798667907715+1.1684088706970215j), (6.841124534606934-0.3966332674026489j), (0.29397761821746826+3.32871150970459j), (-2.330443859100342+3.888859748840332j), (-8.104085922241211-8.370338439941406j), (6.803859710693359-7.912921905517578j), (8.57406997680664+5.185519218444824j), (0.9276591539382935+8.333260536193848j), (0.2384655475616455-6.985759735107422j), (-6.5679240226745605-5.976678371429443j)], [(-3.861091375350952+6.169914245605469j), (6.272139549255371-8.857651710510254j), (-1.7776597738265991+6.678739070892334j), (1.2625973224639893-7.254246711730957j), (1.4190387725830078-1.5806783437728882j), (8.628682136535645+0.8094456195831299j), (4.273097991943359+1.308374047279358j), (5.165414333343506+4.154835224151611j), (-1.0725220441818237+8.537028312683105j), (-1.1225570440292358-0.8754515647888184j), (-6.0949506759643555+6.18466854095459j), (-0.901502251625061-5.13994836807251j), (-3.1273269653320312-8.222814559936523j), (-2.58687162399292-2.2949461936950684j), (-2.6918187141418457-4.539130210876465j), (3.349958896636963-7.404910564422607j), (-0.4357806444168091+0.6986092329025269j), (-3.8217411041259766+4.380382061004639j), (-5.366689205169678+4.048130512237549j)], [(2.448141098022461+2.347233295440674j), (3.534717082977295+0.6226104497909546j), (7.761535167694092-1.4643445014953613j), (0.38043272495269775+4.571784496307373j), (-2.644564628601074+0.5658978223800659j), (-6.219515800476074+6.343693733215332j), (-8.920698165893555-8.538354873657227j), (7.725028038024902+2.726785182952881j), (-5.5822014808654785+5.422595024108887j), (-8.027579307556152+0.50372314453125j), (-4.867748260498047-0.6199969053268433j), (1.6291126012802124+2.0185446739196777j), (-5.095120906829834-0.23363971710205078j), (8.055502891540527-6.251460075378418j), (-7.026392936706543+3.1293749809265137j), (0.6212167739868164+4.671166896820068j), (-1.1103841066360474-6.781666278839111j), (-1.187522292137146+0.8799984455108643j), (-2.0032453536987305+5.277410507202148j)], [(-1.1979453563690186-8.720345497131348j), (5.758039474487305+0.2823679447174072j), (3.2202579975128174-6.739649772644043j), (7.866893291473389+7.831894874572754j), (-1.027698040008545-3.71627140045166j), (2.791598081588745-8.624629020690918j), (8.692809104919434-1.3295742273330688j), (-0.27657222747802734-7.418534278869629j), (-2.8075497150421143+8.969244956970215j), (-6.251842021942139+0.6055591106414795j), (-0.15737378597259521+5.360535144805908j), (1.3405916690826416-8.580413818359375j), (-1.217708945274353+6.172806739807129j), (0.2620035409927368+2.5157854557037354j), (-0.8742145299911499+6.1155781745910645j), (-6.25480842590332+6.578219413757324j), (8.51679801940918-6.9654951095581055j), (1.5187901258468628-4.62708854675293j), (-2.572780132293701+0.25687408447265625j)], [(5.351163864135742+6.4188385009765625j), (8.189029693603516+4.150288105010986j), (-0.4630790948867798-8.966060638427734j), (-6.987192153930664+7.730971813201904j), (4.583039283752441-2.9998459815979004j), (-4.395759582519531-2.3943724632263184j), (-7.231906890869141-0.8596683740615845j), (0.6246650218963623-7.5587158203125j), (-6.375391960144043-8.454338073730469j), (4.3086042404174805-2.001558780670166j), (-8.924908638000488-5.19199275970459j), (-0.19682908058166504+3.066545009613037j), (5.345409870147705+3.525514841079712j), (7.502378940582275+1.4694321155548096j), (-4.216072082519531+0.17929816246032715j), (4.540799617767334+0.213759183883667j), (3.2498631477355957+6.909581661224365j), (0.3235419988632202+6.259469032287598j), (-7.235412120819092+0.7896981239318848j)], [(-1.7091411352157593+5.9240007400512695j), (-2.1302695274353027-3.420397996902466j), (-2.5986335277557373-1.050117015838623j), (-2.18711519241333+7.157736778259277j), (-3.0577774047851562+7.879326820373535j), (5.237002372741699+8.447057723999023j), (3.5277657508850098-3.482875347137451j), (-0.8174386024475098+1.6234971284866333j), (7.203365325927734-1.6877596378326416j), (-3.6866533756256104+0.3186839818954468j), (5.581250190734863-3.1020894050598145j), (-3.8831725120544434-6.41633415222168j), (0.19702541828155518+3.0777158737182617j), (-3.0923542976379395+5.717175483703613j), (-5.573395252227783+4.43668270111084j), (4.11654806137085+7.626845359802246j), (-3.230015754699707+3.690946102142334j), (5.020758628845215+6.119804382324219j), (-0.03851759433746338+7.34907341003418j)], [(5.520573139190674-8.256887435913086j), (8.233967781066895+2.1518473625183105j), (4.943676948547363+6.346395015716553j), (1.5269783735275269+7.853090763092041j), (-4.4547929763793945+5.937977313995361j), (5.33172082901001+3.5923781394958496j), (3.1963939666748047-0.3171132802963257j), (7.894113540649414-6.6878862380981445j), (6.76763916015625+7.994621276855469j), (2.853659152984619+2.4605298042297363j), (-5.342594623565674+6.603116989135742j), (6.620538234710693+7.393639087677002j), (8.832808494567871-4.2953925132751465j), (-1.7310161590576172+5.6543121337890625j), (-0.4252277612686157-3.5926504135131836j), (-8.935636520385742-2.7854084968566895j), (2.277132034301758-0.4565173387527466j), (7.187123775482178-0.6683914661407471j), (5.026669979095459+5.44392728805542j)], [(6.868507385253906-7.519744873046875j), (-8.801167488098145-6.667438507080078j), (1.8735251426696777-2.0169975757598877j), (6.014019012451172+0.5949236154556274j), (0.9688825607299805+6.132302284240723j), (1.7389662265777588-6.2382636070251465j), (3.4223506450653076-6.387683868408203j), (-7.368503570556641+0.7977415323257446j), (-3.301004409790039-2.613633632659912j), (3.2190585136413574+3.9334583282470703j), (-2.0771851539611816-7.432480812072754j), (-7.641635894775391-2.7995803356170654j), (2.433194875717163+6.25339412689209j), (-7.506487846374512+2.507495403289795j), (-1.1985375881195068+8.331938743591309j), (-0.021139025688171387+3.2914490699768066j), (5.187931060791016+8.999631881713867j), (8.990785598754883-6.461933135986328j), (-8.32773208618164+1.191893219947815j)], [(-5.802341461181641+2.098392963409424j), (1.2908720970153809-5.161191463470459j), (5.409265518188477+4.696127414703369j), (4.544020652770996-4.496311187744141j), (4.848182678222656+6.805224418640137j), (-7.973363876342773+4.292670726776123j), (-2.0617337226867676+2.449242115020752j), (1.01848304271698-0.7426618337631226j), (-0.0034804344177246094+3.543205738067627j), (-0.4873005151748657-6.564099311828613j), (-2.6711463928222656+5.292954444885254j), (-1.9124397039413452+6.686511039733887j), (7.667694091796875+2.726931095123291j), (1.369072437286377+3.736886978149414j), (-4.441044807434082+4.31048583984375j), (4.989397048950195-7.5909905433654785j), (-1.2360938787460327+2.00156831741333j), (0.3411909341812134-5.73590612411499j), (2.2529664039611816-8.50216293334961j)], [(5.62788200378418-5.807123184204102j), (-3.5200142860412598+8.681501388549805j), (-7.449792861938477+5.47581672668457j), (1.9787406921386719-1.785305142402649j), (-2.8048901557922363+5.019829273223877j), (-4.388904094696045-8.167031288146973j), (-4.575888156890869-5.930724620819092j), (3.5848679542541504-8.288475036621094j), (3.470095157623291-5.3031134605407715j), (-4.951291084289551+0.8724260330200195j), (-2.9713082313537598+5.731234550476074j), (-4.635064125061035-1.7435753345489502j), (-2.170541286468506+7.987946510314941j), (-7.536109447479248-1.8419930934906006j), (4.318509101867676+4.888225078582764j), (5.031642913818359+2.354649066925049j), (-3.380121946334839+8.915215492248535j), (-8.862876892089844+8.61467170715332j), (2.7193403244018555-0.9960747957229614j)], [(-1.9581016302108765-3.832824230194092j), (-6.190774440765381-7.122220993041992j), (1.6871620416641235+7.419445037841797j), (-3.827972412109375-0.7454288005828857j), (8.602898597717285+7.0765838623046875j), (4.242528438568115-1.6143368482589722j), (7.398166656494141+2.78963565826416j), (-8.249651908874512+2.694875478744507j), (0.928070068359375+6.925064563751221j), (-4.279221057891846+0.9242388010025024j), (6.786049842834473-7.071568965911865j), (-2.167855739593506+0.935659646987915j), (-1.0796395540237427-3.881661891937256j), (7.397060394287109-7.916975498199463j), (-6.71689510345459+6.625459671020508j), (8.219170570373535+8.663559913635254j), (6.188934326171875+1.0622352361679077j), (2.150336742401123-4.099505424499512j), (-0.5412333011627197+4.4781904220581055j)]], [[(-7.563635349273682-2.920098304748535j), (7.566198348999023-2.2048349380493164j), (-1.9873548746109009-4.401729106903076j), (-6.942566394805908+2.4232587814331055j), (1.419782280921936-4.885143756866455j), (-7.090580463409424+7.650276184082031j), (2.965709924697876-3.2316746711730957j), (2.761569023132324-8.099725723266602j), (-4.548762321472168-4.614739418029785j), (-0.4527322053909302+0.7722508907318115j), (4.807897090911865+6.320160865783691j), (2.93314790725708-4.768840789794922j), (-3.113689422607422+2.2113709449768066j), (6.322206020355225+1.4618360996246338j), (-6.506791114807129-2.769171714782715j), (-0.23931312561035156-8.155017852783203j), (0.9591289758682251-8.085882186889648j), (-1.2914514541625977-4.6717848777771j), (3.6951732635498047+6.562864303588867j)], [(-6.526108741760254-3.400543212890625j), (8.927932739257812-3.6982126235961914j), (6.003612995147705-3.9456591606140137j), (1.9460241794586182+7.419098377227783j), (0.5789258480072021-3.8249621391296387j), (4.460855960845947-6.3886871337890625j), (7.503568649291992+3.167555809020996j), (-6.491354465484619-6.158082485198975j), (-4.162060737609863-0.584298849105835j), (8.402429580688477-6.415067195892334j), (6.359102249145508+8.322300910949707j), (7.488410949707031-7.4648942947387695j), (-0.4412158727645874-3.082996368408203j), (5.493184566497803-3.468069553375244j), (-4.643241882324219+0.3154299259185791j), (2.7948896884918213+5.612066268920898j), (3.96817684173584+4.8184661865234375j), (5.195944309234619+8.421233177185059j), (-0.03758096694946289+1.667699933052063j)], [(2.2959117889404297+0.8110045194625854j), (3.7767841815948486-6.695450305938721j), (6.261492729187012+5.546475410461426j), (7.832942008972168+5.119330406188965j), (-0.11171507835388184-1.452219843864441j), (1.643802523612976+8.62708854675293j), (-4.418160438537598+2.5437684059143066j), (-8.806931495666504+5.7537031173706055j), (-0.06282699108123779+1.2246590852737427j), (2.276822090148926+6.045458793640137j), (1.6451221704483032+8.88980770111084j), (-8.002199172973633+1.3397666215896606j), (-6.706446170806885+8.932244300842285j), (2.559577465057373+1.1856147050857544j), (7.668822765350342-6.595523834228516j), (1.1295855045318604-0.05282020568847656j), (-5.197310924530029-5.515617370605469j), (-6.407969951629639+0.3478567600250244j), (0.965274453163147+7.12209415435791j)], [(6.813939571380615-2.7658746242523193j), (-4.183188438415527+5.458317756652832j), (-5.079795837402344+7.282778739929199j), (1.4599456787109375+6.84619140625j), (8.670180320739746-2.438478946685791j), (1.3253298997879028+1.2731351852416992j), (7.45327615737915-7.533853054046631j), (2.1577095985412598-8.89262580871582j), (-0.9400477409362793-3.8824729919433594j), (4.371400833129883+3.0101776123046875j), (-2.767361640930176+3.8692054748535156j), (4.434851169586182-2.3790271282196045j), (-6.550145149230957-4.104715347290039j), (-7.387223243713379-2.9575302600860596j), (2.8262877464294434+7.447649955749512j), (-6.280993461608887-5.9975266456604j), (2.1197099685668945+0.36599600315093994j), (8.389082908630371+2.2107744216918945j), (7.7548370361328125+4.715561866760254j)], [(-2.946977376937866-0.6916172504425049j), (-4.067840576171875+0.37506723403930664j), (-3.450777769088745+7.013619422912598j), (1.4655096530914307+4.330590724945068j), (6.048673152923584+2.681267023086548j), (-6.6000590324401855+3.7331018447875977j), (-0.7028975486755371+7.868991851806641j), (-2.735396146774292-6.969908714294434j), (-0.30721914768218994-2.1468679904937744j), (-6.081652641296387+0.6549868583679199j), (-1.7390520572662354+8.233763694763184j), (2.9747092723846436+6.664915084838867j), (-4.117881774902344+3.648899555206299j), (5.119747161865234-8.792802810668945j), (6.239424228668213+0.9535231590270996j), (2.324143886566162+8.86829948425293j), (-2.5720462799072266-5.798273086547852j), (2.2127933502197266-1.1513843536376953j), (-4.772522926330566+2.8518223762512207j)], [(1.7741310596466064-4.9525861740112305j), (4.928149223327637-6.500164985656738j), (0.1102902889251709-3.007852792739868j), (2.068364143371582-1.8875058889389038j), (3.7101173400878906-0.29552149772644043j), (6.245461463928223+1.273787498474121j), (6.2686238288879395+1.1924253702163696j), (-2.6417946815490723-0.536658525466919j), (1.3687752485275269-7.576074123382568j), (7.9337663650512695-5.074359893798828j), (5.878882884979248+8.119513511657715j), (-4.686506748199463+4.638208866119385j), (-3.396974802017212+1.8083313703536987j), (-8.438172340393066-0.2015444040298462j), (4.320338249206543-6.629265308380127j), (-4.973217964172363+6.13805627822876j), (-7.884047508239746-0.9562203884124756j), (-4.02304220199585-3.742133140563965j), (-5.584702491760254-4.524354457855225j)], [(4.835358619689941-4.6623454093933105j), (-3.8802294731140137-6.371969223022461j), (-6.808806896209717+7.7805304527282715j), (4.42531681060791+1.4802736043930054j), (1.606803059577942+8.748102188110352j), (-5.63636589050293+8.015987396240234j), (1.5469672679901123+6.18366003036499j), (-7.8771233558654785-1.9140737056732178j), (0.6350569725036621-6.216806888580322j), (7.444782257080078-7.719052314758301j), (7.055905818939209+4.456392765045166j), (-5.947634220123291-8.96517562866211j), (-0.36183643341064453-8.531031608581543j), (-8.066962242126465+7.431118011474609j), (0.3435298204421997-0.7111716270446777j), (1.8144843578338623+8.134234428405762j), (3.795891284942627-7.551196098327637j), (3.3488924503326416-4.7931342124938965j), (6.114796161651611+5.173122882843018j)], [(7.784590244293213+1.8672444820404053j), (-4.1289520263671875+3.8208980560302734j), (-1.6422650814056396-0.8971431255340576j), (-1.0055612325668335+1.3823944330215454j), (1.1894588470458984+2.403994083404541j), (-5.794966220855713+6.163968563079834j), (2.3204004764556885+5.325019836425781j), (8.51048469543457-3.6057043075561523j), (-3.4663946628570557-4.833460807800293j), (2.5308218002319336-8.637493133544922j), (2.622857093811035+7.910350322723389j), (0.37147843837738037+2.78694486618042j), (-0.6908587217330933+6.449651718139648j), (8.184951782226562+4.121370792388916j), (5.20496940612793-0.7680602073669434j), (2.9991002082824707-0.36553895473480225j), (-2.972611904144287-5.585033893585205j), (7.8097052574157715-1.7546271085739136j), (-6.580964088439941-0.8606618642807007j)], [(-3.8124725818634033+6.611677169799805j), (-0.7715202569961548+3.839000701904297j), (-5.966755390167236-7.978542804718018j), (3.8101401329040527+5.664706230163574j), (-3.0912952423095703+2.4022271633148193j), (-5.481647491455078+2.583634614944458j), (-1.3243718147277832-4.149660587310791j), (-6.605136871337891+8.770659446716309j), (-1.937437891960144-7.763979911804199j), (-1.1971203088760376+1.401155948638916j), (-5.8605828285217285+2.3256618976593018j), (-4.329978942871094+1.4915367364883423j), (0.9549093246459961-8.338533401489258j), (-1.6418530941009521+4.660050392150879j), (-1.2476145029067993+8.593070030212402j), (5.598657608032227+1.2022658586502075j), (0.7554978132247925-7.190596580505371j), (-3.4526917934417725-5.7393059730529785j), (1.9021142721176147+2.1678192615509033j)], [(-1.1147282123565674+4.190894603729248j), (-7.172146320343018-8.318795204162598j), (-8.708466529846191-4.119332313537598j), (-2.966367721557617-7.860306739807129j), (-3.3494362831115723+2.6105008125305176j), (4.650378704071045+8.13545036315918j), (5.666017532348633+3.48746919631958j), (-5.02011775970459-1.4507038593292236j), (-3.8609228134155273+0.004437446594238281j), (-7.133028030395508-5.969546794891357j), (-8.625293731689453-7.2817254066467285j), (5.188968181610107-7.488759994506836j), (-1.3690016269683838+3.683561325073242j), (-6.364063262939453+0.8992534875869751j), (6.12730598449707-3.6999754905700684j), (-4.141419887542725+6.978030681610107j), (1.1431639194488525-7.320181846618652j), (2.729642391204834-5.466606140136719j), (-4.349801540374756+3.774303674697876j)], [(6.275167465209961-8.905496597290039j), (-0.22673892974853516+7.1651201248168945j), (2.283172607421875+2.0535292625427246j), (-3.5077500343322754+0.16596436500549316j), (6.546718597412109-8.15005111694336j), (-8.036870956420898+8.100921630859375j), (-5.112733364105225-7.474803924560547j), (-7.756008625030518-5.025930881500244j), (-8.357697486877441-0.36894965171813965j), (1.1616936922073364-4.675695419311523j), (-5.773645877838135-3.5829591751098633j), (3.5370407104492188-4.029656410217285j), (-0.18985211849212646-8.767108917236328j), (2.6255383491516113+1.3788743019104004j), (5.854118347167969-5.179359436035156j), (-6.402204513549805+1.0451356172561646j), (-7.736828804016113+8.443563461303711j), (8.027592658996582+3.038727283477783j), (-5.221210479736328+7.5992207527160645j)], [(6.9994025230407715+7.585306167602539j), (-8.49176025390625-4.081620216369629j), (7.206121444702148+1.4492243528366089j), (3.2817814350128174-1.1523027420043945j), (-8.440069198608398+8.189982414245605j), (-4.096277236938477+7.781746864318848j), (-4.905218601226807+7.923564910888672j), (6.399442672729492+7.78272008895874j), (-6.673646926879883+2.7138495445251465j), (1.9300285577774048-6.775079727172852j), (1.707425594329834+5.112829208374023j), (6.8297505378723145-6.175395965576172j), (2.336588144302368-3.3740580081939697j), (8.868258476257324-1.2030479907989502j), (-1.6970969438552856-3.3831045627593994j), (-4.353615760803223+3.5673370361328125j), (-8.103446960449219-4.7286272048950195j), (-4.317197799682617-6.4031291007995605j), (-2.602250099182129+7.599656105041504j)], [(6.901853561401367-7.023101329803467j), (-1.427097201347351-5.596270561218262j), (5.803465843200684+7.642758369445801j), (3.1350367069244385+8.9556884765625j), (7.950228691101074-2.4419097900390625j), (-8.766884803771973-5.78372859954834j), (-4.744851112365723+2.775162696838379j), (-1.9656450748443604+6.095002174377441j), (7.868990898132324-2.4706783294677734j), (1.2405613660812378-0.6454371213912964j), (-1.2170952558517456-8.260973930358887j), (8.569053649902344-4.027543067932129j), (4.321515083312988-2.0647430419921875j), (-8.593474388122559-5.958676338195801j), (-2.1917948722839355-0.5946478843688965j), (8.43140697479248+0.09601020812988281j), (-7.456445693969727-2.655634880065918j), (-8.226325035095215-5.434449195861816j), (7.0919270515441895-8.570791244506836j)], [(-1.7171019315719604+6.208011627197266j), (-2.434295654296875+8.416202545166016j), (0.4613828659057617+2.602147102355957j), (6.57766056060791-8.396188735961914j), (6.267764568328857-5.393632888793945j), (-2.3322439193725586-4.835736274719238j), (-4.912458419799805+7.94309139251709j), (-3.051778793334961-2.1008434295654297j), (-4.751829147338867-5.203217506408691j), (-0.49218428134918213-8.053203582763672j), (8.546682357788086+2.3717284202575684j), (5.129178524017334-5.004632949829102j), (3.5091910362243652+1.9450253248214722j), (-8.411077499389648+2.094640016555786j), (5.379124164581299+8.510416030883789j), (8.393351554870605+7.917001247406006j), (-8.317035675048828+5.580037593841553j), (-8.85183048248291-4.662181377410889j), (8.299370765686035+0.8625544309616089j)], [(-5.106386184692383+1.0856702327728271j), (-1.205126166343689+2.281083583831787j), (-1.1274794340133667-0.38520705699920654j), (-1.0700629949569702+6.383748531341553j), (5.606365203857422-1.8666350841522217j), (-3.637834072113037-8.590079307556152j), (2.9979007244110107-0.9388149976730347j), (1.8086457252502441+6.406841278076172j), (-6.436795234680176-8.548309326171875j), (-7.9008073806762695-7.674618721008301j), (3.154939651489258+6.591840744018555j), (1.3914602994918823+4.8686041831970215j), (-4.577513694763184+7.762561798095703j), (-8.716262817382812-2.724532127380371j), (-6.9359211921691895+2.1425743103027344j), (3.0254554748535156-3.5015950202941895j), (-5.307429790496826-3.1965699195861816j), (8.042364120483398-7.115537643432617j), (-3.4872257709503174-2.866886615753174j)], [(5.401926040649414-8.402315139770508j), (0.6799464225769043-0.2768683433532715j), (-2.1625192165374756+3.8888330459594727j), (-6.996824264526367-5.572443962097168j), (-8.227316856384277+5.854858875274658j), (8.71019458770752-8.958427429199219j), (-3.8133974075317383+2.5320448875427246j), (6.823369979858398+5.2871994972229j), (8.971473693847656-1.1915380954742432j), (5.0171074867248535+7.695956230163574j), (8.84294605255127+2.1958258152008057j), (-8.88762378692627+8.992358207702637j), (-3.292989730834961-2.9199471473693848j), (-7.618589401245117+1.4525792598724365j), (-1.8532905578613281-0.6627835035324097j), (0.053194642066955566+7.486260890960693j), (-2.3650765419006348+1.1099292039871216j), (-2.716045618057251+4.389214038848877j), (2.853752374649048+5.218583106994629j)], [(4.032952308654785-7.221071243286133j), (8.928264617919922-3.484238862991333j), (5.968746662139893-6.8048834800720215j), (-7.449997425079346-1.280409336090088j), (-5.043357849121094-2.799616813659668j), (-0.9731837511062622-8.689180374145508j), (8.296378135681152+8.4371919631958j), (-1.8837100267410278-1.319235920906067j), (-0.4209415912628174-0.5892738103866577j), (-0.5311492681503296+3.3661627769470215j), (7.762380599975586-0.9251550436019897j), (2.4432382583618164-2.951530694961548j), (1.1485390663146973+1.8403955698013306j), (1.0531532764434814-7.655423641204834j), (-7.764870643615723-3.629716396331787j), (-3.917975664138794-4.59222412109375j), (5.943492889404297-4.244256973266602j), (-1.7534544467926025-4.730093002319336j), (8.216631889343262-8.5823335647583j)], [(-8.686563491821289-6.4748945236206055j), (-1.5475680828094482-6.995674133300781j), (-6.098907470703125-8.728523254394531j), (5.421947002410889-0.899031400680542j), (0.22243452072143555+3.074822187423706j), (5.770009994506836+5.2390055656433105j), (-0.8678104877471924-2.821401596069336j), (5.682331562042236+4.962601661682129j), (-5.1861467361450195-7.662224769592285j), (-5.8201823234558105-0.6204797029495239j), (6.633208274841309+8.229220390319824j), (1.3983074426651-6.369932174682617j), (2.873201608657837+8.115429878234863j), (7.069364070892334-6.928600788116455j), (-0.21885323524475098+2.3125362396240234j), (6.901716232299805-2.6040923595428467j), (3.5519957542419434+1.1749073266983032j), (7.012873649597168+7.430967807769775j), (-7.840519905090332+3.6761391162872314j)], [(5.816552639007568+3.102294445037842j), (-6.960355758666992-6.759542465209961j), (-0.15838336944580078-4.596023082733154j), (2.2527015209198-8.393514633178711j), (-4.407581806182861-0.31544923782348633j), (1.9649637937545776-8.948415756225586j), (3.5642471313476562+2.7693004608154297j), (6.205246448516846+2.745380401611328j), (8.18984603881836-5.634091377258301j), (-6.114291667938232-6.4816179275512695j), (-5.13417911529541-8.134939193725586j), (-3.1886239051818848+1.2508063316345215j), (-7.809165954589844-2.817910671234131j), (2.5111923217773438-4.621457099914551j), (8.456612586975098+0.4292263984680176j), (-5.255613803863525+6.054263114929199j), (-0.9725089073181152-6.027856826782227j), (-3.2750158309936523-3.7102856636047363j), (0.19021689891815186+0.4909762144088745j)]], [[(2.465681791305542-0.6012332439422607j), (7.6643218994140625-2.196164846420288j), (-3.7738144397735596-1.6798739433288574j), (-2.2313876152038574-8.27094554901123j), (1.713266372680664-2.4262757301330566j), (4.23207426071167+3.2944746017456055j), (8.190590858459473-7.35162353515625j), (4.3716840744018555-5.576850891113281j), (2.068207263946533+2.2759604454040527j), (-8.3294038772583+1.6408681869506836j), (4.275121688842773-4.304282188415527j), (-3.9410104751586914+3.5102338790893555j), (-0.4361840486526489+6.872284889221191j), (-1.630097508430481-1.0887783765792847j), (6.5959014892578125-1.3080586194992065j), (-4.390805244445801-7.860966682434082j), (1.2839637994766235+0.5079267024993896j), (-2.5681838989257812+2.507173538208008j), (4.31311559677124-4.707629680633545j)], [(8.086176872253418+6.266473770141602j), (1.1593784093856812-7.622655868530273j), (-2.3302483558654785+5.721380233764648j), (1.2270816564559937-1.44834566116333j), (-2.5629138946533203-7.550718784332275j), (5.2121782302856445+1.9447828531265259j), (6.618757247924805-2.4153733253479004j), (3.1170005798339844+8.767133712768555j), (-6.006816864013672-6.995540142059326j), (7.481323719024658+8.90125846862793j), (8.1400728225708-2.7059316635131836j), (-8.413009643554688-0.2318812608718872j), (-0.1661778688430786-0.604347825050354j), (-4.41164493560791-3.719442844390869j), (-7.081279754638672-6.71729850769043j), (-0.5878769159317017+1.7497637271881104j), (7.384391784667969-5.7034759521484375j), (7.710611820220947+4.002252578735352j), (-6.602878570556641+2.469590187072754j)], [(-2.2859363555908203-0.40416383743286133j), (-7.353949546813965-7.357746601104736j), (1.3231991529464722+4.788132667541504j), (4.658344745635986+3.7891621589660645j), (2.3389153480529785+3.0469970703125j), (6.285150527954102+5.6437668800354j), (-5.684089183807373-0.13903069496154785j), (7.750459671020508-8.422568321228027j), (2.7017998695373535+2.938089609146118j), (2.5043816566467285+6.56994104385376j), (-2.4140491485595703+2.553443670272827j), (-0.7998250722885132-3.883941650390625j), (8.823770523071289-6.467015266418457j), (-0.9737995862960815-8.445931434631348j), (5.397222518920898-3.458571195602417j), (7.269989013671875-2.4962730407714844j), (-1.2341820001602173+1.3207465410232544j), (-2.501643657684326+1.673668384552002j), (5.553236961364746-8.043329238891602j)], [(3.723323345184326-6.244925022125244j), (8.017110824584961-4.409168720245361j), (-1.5847316980361938-8.582924842834473j), (1.4267377853393555+8.411715507507324j), (-7.104250907897949-2.349331855773926j), (-6.311709880828857-0.8884173631668091j), (5.763407230377197+4.851600170135498j), (6.583389759063721+6.73256254196167j), (8.008864402770996-3.172661781311035j), (-4.157153606414795-5.045579433441162j), (-6.543997764587402+4.873734474182129j), (6.142260551452637+3.795657157897949j), (5.494810104370117+1.2880321741104126j), (0.8314365148544312-8.044621467590332j), (-4.98333740234375+6.502634048461914j), (8.766411781311035-3.4499409198760986j), (-8.075043678283691+7.979939937591553j), (-5.837957859039307+2.023587226867676j), (-1.5883837938308716-1.3767757415771484j)], [(-2.951585292816162+5.695457458496094j), (8.24725341796875-6.429465293884277j), (-5.712506294250488-3.3371410369873047j), (-2.5687665939331055-8.00126838684082j), (-2.4251890182495117-0.09055566787719727j), (1.1666547060012817-7.15773344039917j), (-8.841665267944336-2.4588561058044434j), (8.735307693481445-4.752856254577637j), (-6.97634220123291+0.8507741689682007j), (8.05127239227295+0.22735154628753662j), (-4.07278299331665-8.141463279724121j), (-0.6152515411376953+6.405798435211182j), (-8.252998352050781-8.85699462890625j), (8.45980453491211-8.379434585571289j), (-3.940768003463745-3.6181111335754395j), (-5.000860691070557+2.6701905727386475j), (-2.137342929840088-7.998080253601074j), (-1.2620769739151+4.418696880340576j), (2.984074592590332-1.8106262683868408j)], [(0.19464898109436035-7.024491786956787j), (-0.05183744430541992-6.962105751037598j), (-3.6243176460266113+0.9381948709487915j), (4.6035685539245605-0.052948951721191406j), (2.6227831840515137+6.2221808433532715j), (-6.2652506828308105+7.117981910705566j), (4.407543182373047-5.932196617126465j), (7.679527282714844+1.3060866594314575j), (-4.440071105957031-3.154370069503784j), (-2.492671251296997-7.086361885070801j), (0.2641160488128662+3.001974582672119j), (-5.357906818389893-0.6638392210006714j), (6.997453212738037-3.8894498348236084j), (-4.296510696411133+0.16691601276397705j), (-0.6694557666778564+3.98245906829834j), (4.757864475250244-1.3843492269515991j), (-4.33931827545166-7.910074710845947j), (1.2987878322601318+7.979859352111816j), (1.8894177675247192-5.125203609466553j)], [(1.7762092351913452-3.835651159286499j), (-2.013462543487549-1.643929123878479j), (7.076003074645996-1.2778451442718506j), (1.8222949504852295-3.059682846069336j), (0.5342713594436646+7.510300159454346j), (-4.3668060302734375-2.9044697284698486j), (3.008139133453369+7.941013336181641j), (6.619518280029297+8.021378517150879j), (7.414901256561279+5.895711898803711j), (-4.3323845863342285-2.2128396034240723j), (5.670689582824707-1.8883084058761597j), (-2.4155168533325195+6.301534652709961j), (-4.17939567565918-2.4763193130493164j), (-7.28064489364624+4.096433639526367j), (-0.6288524866104126+7.072765350341797j), (-0.865222692489624+8.57064151763916j), (-5.0330376625061035+4.1033806800842285j), (2.1341981887817383+2.7354207038879395j), (-6.739907264709473+7.81353759765625j)], [(-2.7500228881835938+1.7964996099472046j), (1.2368202209472656+3.030137538909912j), (-0.26698172092437744+2.5421366691589355j), (-1.1988251209259033+7.554861068725586j), (0.9806424379348755-5.346463203430176j), (8.93217658996582+4.036871433258057j), (-2.937173366546631-2.0767111778259277j), (7.322989463806152-0.06601989269256592j), (-1.2079800367355347-3.1425414085388184j), (-1.1922322511672974-4.221986770629883j), (-6.852492332458496+8.9949369430542j), (-2.4551525115966797-8.930843353271484j), (2.557846784591675+1.0074870586395264j), (-8.507159233093262+6.920836448669434j), (-6.528007507324219+7.512069225311279j), (-0.5859307050704956+1.5727475881576538j), (7.390782833099365-5.963713645935059j), (-5.362412929534912+3.002859592437744j), (-4.773259162902832-7.751583099365234j)], [(2.052684783935547-3.5649991035461426j), (-5.911307334899902+8.679841041564941j), (3.650754690170288-8.7149658203125j), (2.249082565307617+5.088027000427246j), (2.7269558906555176+7.966222763061523j), (5.607698440551758+1.0324594974517822j), (4.0934834480285645-7.489269256591797j), (-0.2274491786956787-3.5765926837921143j), (-5.967377662658691+1.1225066184997559j), (3.4443318843841553-1.5246073007583618j), (1.3447630405426025-2.8034276962280273j), (5.888071060180664+5.250400543212891j), (-0.0239102840423584+4.581066131591797j), (-4.7674407958984375+6.4766740798950195j), (-0.17193818092346191+8.156900405883789j), (-6.009260654449463+8.847541809082031j), (-3.557438373565674+0.9397966861724854j), (-3.4830169677734375-3.8388891220092773j), (-1.982555866241455+4.291568756103516j)], [(-8.535175323486328-1.5532457828521729j), (6.340231418609619+7.972158432006836j), (8.163105010986328-2.1092042922973633j), (-2.018237829208374-4.85665225982666j), (-8.659605979919434-4.769153118133545j), (-0.8545056581497192-8.552495956420898j), (7.475440979003906-6.953194618225098j), (7.419921398162842-1.3928518295288086j), (4.8381805419921875+7.064066410064697j), (-6.578621864318848+1.437587857246399j), (-4.529453754425049+5.905111789703369j), (-2.8020811080932617+2.031439781188965j), (0.512912392616272-5.71393346786499j), (-1.8532261848449707+3.6745781898498535j), (-7.23972225189209+7.394723892211914j), (-6.350319862365723-2.5150279998779297j), (4.218077182769775+4.480661392211914j), (5.6758623123168945-7.044966697692871j), (4.5640950202941895-5.045958518981934j)], [(-8.381110191345215+7.205110549926758j), (-7.727783203125+0.6115586757659912j), (-8.431058883666992+4.818825721740723j), (-0.21340727806091309+1.5389238595962524j), (-4.556039810180664-6.321152210235596j), (-4.687091827392578-0.5917521715164185j), (3.6625380516052246-1.231292724609375j), (-1.9315842390060425+7.038772106170654j), (-1.9965773820877075+2.7679548263549805j), (-7.539300918579102+8.010116577148438j), (-7.891697406768799-7.30345344543457j), (6.063054084777832+0.2670332193374634j), (-1.2554025650024414-1.8744714260101318j), (-2.047011375427246+6.467926025390625j), (3.200941801071167+7.690197944641113j), (-3.1145477294921875-5.959573268890381j), (-3.8744616508483887-6.7241926193237305j), (-3.9612741470336914+8.125130653381348j), (2.150190830230713+1.7057400941848755j)], [(-8.637192726135254+5.147999286651611j), (-3.313551664352417+1.5290286540985107j), (-7.908560752868652-7.131194591522217j), (3.7544608116149902-3.858865261077881j), (-6.59269380569458-6.802438259124756j), (-3.1548829078674316-4.319705963134766j), (5.951683521270752-6.630939960479736j), (0.030922651290893555-6.139639854431152j), (-4.687848091125488-1.3595870733261108j), (-4.288218021392822+3.370184898376465j), (3.460409164428711+0.6414974927902222j), (-0.48216354846954346+3.4434165954589844j), (0.9444476366043091-6.827421188354492j), (2.6801061630249023-5.1808271408081055j), (-7.0738630294799805+4.256884574890137j), (1.4445111751556396-2.252985954284668j), (1.3710368871688843-2.3009328842163086j), (-2.5473270416259766+7.436522006988525j), (3.62798810005188-5.77152681350708j)], [(-2.2938787937164307+3.64547061920166j), (-8.716386795043945-8.082287788391113j), (-4.315285682678223-0.7362020015716553j), (-5.795818328857422+2.463520050048828j), (6.584418773651123-6.806131362915039j), (8.69548225402832-3.4786534309387207j), (-2.610152006149292+0.6062607765197754j), (-0.9597930908203125+1.24764883518219j), (0.34996497631073+2.471311092376709j), (7.235218048095703+5.385570049285889j), (-4.789522171020508+5.549336910247803j), (-6.732606410980225+4.049363136291504j), (-3.048840045928955+0.3793598413467407j), (-5.783943176269531+5.12569522857666j), (-0.41608357429504395-6.611908912658691j), (5.747574806213379-7.36561393737793j), (-3.03916072845459+4.652320384979248j), (4.098540782928467+8.840149879455566j), (6.2108845710754395+0.9306879043579102j)], [(-1.587597370147705+3.2472517490386963j), (1.6375283002853394-6.601887226104736j), (-6.1896820068359375-8.38034725189209j), (8.665287017822266+7.266826152801514j), (-7.3829026222229+3.366171360015869j), (6.025908470153809-8.129467010498047j), (4.887629508972168-6.361413478851318j), (-1.0962413549423218+5.036527633666992j), (-6.973081588745117+3.4943313598632812j), (-4.815360069274902+3.2003796100616455j), (3.533113956451416+8.158461570739746j), (-1.7429981231689453+4.589069843292236j), (-5.100160598754883+6.7866530418396j), (8.807731628417969-0.18531382083892822j), (4.334273815155029-4.573561191558838j), (-7.2037482261657715-8.99539566040039j), (-1.5691770315170288+7.432994365692139j), (-1.0043585300445557-4.517930030822754j), (4.9069061279296875+8.873092651367188j)], [(1.0161988735198975-0.9516552686691284j), (-5.784051895141602+7.323078632354736j), (-4.828489303588867-2.6284542083740234j), (-6.6977925300598145+4.619068622589111j), (8.425705909729004+2.924748420715332j), (7.9684576988220215-5.173224925994873j), (3.83388614654541-6.511016368865967j), (-0.08536505699157715+4.991848468780518j), (-2.5540401935577393+2.0555248260498047j), (6.31343412399292-3.3259456157684326j), (2.0122532844543457+0.004127383232116699j), (-1.9135404825210571-7.4482831954956055j), (7.811484336853027+2.1787948608398438j), (-0.7817255258560181+2.4400269985198975j), (-8.631624221801758-5.330267906188965j), (1.1699409484863281+7.140607833862305j), (-5.972195625305176-0.7758654356002808j), (0.8977943658828735+3.211942195892334j), (-2.5822806358337402-3.6246964931488037j)], [(-0.693636417388916-7.87910795211792j), (7.423666000366211-3.1866016387939453j), (4.3836669921875+7.554177761077881j), (-2.4866931438446045-5.65032958984375j), (8.003915786743164-1.828898549079895j), (-7.332345008850098+1.7206649780273438j), (5.694343566894531+1.3399983644485474j), (-2.592376470565796-3.354477882385254j), (3.06548810005188+0.7741434574127197j), (6.106576919555664-2.227632522583008j), (7.293961524963379+6.149724960327148j), (6.138169765472412+6.217038631439209j), (7.6951212882995605-3.902968168258667j), (-0.579552412033081-7.779914855957031j), (-6.936781406402588-5.256160736083984j), (8.017475128173828+2.475980281829834j), (-1.051168441772461+3.0869531631469727j), (-8.658853530883789-0.3999752998352051j), (6.040379524230957+0.6307278871536255j)], [(0.5259146690368652-6.866860389709473j), (-4.6969451904296875-6.057804584503174j), (-3.4260435104370117-6.389641761779785j), (6.805109977722168+3.426823616027832j), (-5.801102161407471-0.46168220043182373j), (4.254056453704834+4.221332550048828j), (-4.527439117431641-1.1461089849472046j), (6.647774696350098-3.0388784408569336j), (5.033511638641357-3.914796829223633j), (2.408871650695801-8.765639305114746j), (-6.584350109100342-6.876049041748047j), (-6.20418119430542+0.35548925399780273j), (2.9411022663116455+1.963707447052002j), (-2.9851698875427246-7.210134029388428j), (1.6042635440826416-1.6040178537368774j), (-2.486534357070923+2.2701058387756348j), (-8.062139511108398-2.593998670578003j), (-3.8775901794433594+1.6718348264694214j), (-2.825547218322754+1.996688961982727j)], [(-2.980968475341797-1.0505311489105225j), (-0.40224123001098633-6.034294128417969j), (2.293966770172119-1.5097575187683105j), (0.6723300218582153-7.3127641677856445j), (7.1418633460998535-4.191205978393555j), (-3.408662796020508-2.2198262214660645j), (-7.910431861877441+6.259851932525635j), (6.377382278442383-6.643388748168945j), (1.0653938055038452+8.021589279174805j), (1.4832701683044434-4.172813415527344j), (-7.531221389770508+1.535715937614441j), (-4.930783271789551-0.46370136737823486j), (6.711383819580078-4.567679405212402j), (7.966808795928955+5.213912010192871j), (2.150733470916748-0.41631531715393066j), (-8.341506004333496+7.735889911651611j), (-8.095702171325684-5.923376560211182j), (-2.721853256225586-6.147301197052002j), (-7.627532958984375+7.238955020904541j)], [(-1.0006924867630005-6.5495100021362305j), (1.9201719760894775+2.0789737701416016j), (-5.6590962409973145-4.434887886047363j), (3.455195903778076-1.4939528703689575j), (4.85692024230957+1.2391537427902222j), (-8.223333358764648+6.394661903381348j), (-7.325499057769775-0.6911172866821289j), (1.8388495445251465-1.8698033094406128j), (-2.235626697540283+7.370976448059082j), (-3.6204328536987305+6.858945846557617j), (-1.4705479145050049-7.093834400177002j), (5.542501449584961+0.8620115518569946j), (-4.520369529724121-8.278928756713867j), (7.4217529296875+4.782973289489746j), (-3.3843460083007812-2.2324090003967285j), (-7.019830226898193-8.199213027954102j), (-1.0433857440948486-0.34177887439727783j), (-5.8683061599731445+5.595335960388184j), (-7.391750812530518+5.827332019805908j)]], [[(-1.5999966859817505+5.017677307128906j), (8.065459251403809+2.0676088333129883j), (-6.498898029327393-0.8809329271316528j), (-3.1442794799804688+6.641608715057373j), (8.193541526794434+8.933919906616211j), (6.155001163482666-8.194108009338379j), (-2.4983274936676025+1.1925605535507202j), (3.4173059463500977-4.7048845291137695j), (-0.34577322006225586-8.560113906860352j), (7.214687347412109+5.5652241706848145j), (3.468355894088745+2.317721366882324j), (-8.963981628417969+7.206295013427734j), (7.369435787200928+1.076637625694275j), (6.30644416809082-0.8121943473815918j), (-6.320093154907227+0.575808048248291j), (0.42505717277526855+2.8989949226379395j), (-1.919587254524231-4.533590793609619j), (-3.04416561126709+6.012491226196289j), (-8.608887672424316+6.875433921813965j)], [(5.608126640319824-0.04448282718658447j), (2.4434056282043457-8.250316619873047j), (5.592918395996094+7.393126010894775j), (-2.537227153778076-1.2516796588897705j), (7.539650917053223-7.483126163482666j), (0.18446624279022217-5.881565093994141j), (-2.7233896255493164-0.2986682653427124j), (5.515744209289551+6.284669876098633j), (8.12155818939209-4.436429500579834j), (7.537037372589111+5.257661819458008j), (3.2575106620788574+3.7497315406799316j), (-2.8426287174224854-6.860989570617676j), (0.8633966445922852-8.074755668640137j), (-6.991031646728516+7.695838928222656j), (-4.597570419311523-4.385711193084717j), (-7.551877498626709-6.686932563781738j), (5.891034126281738+0.5732942819595337j), (8.017460823059082+2.9078140258789062j), (-6.159906387329102+5.05662727355957j)], [(-0.482699990272522-1.754342794418335j), (6.615839004516602+5.700237274169922j), (8.774394035339355-5.4079790115356445j), (-7.2248454093933105+1.9844720363616943j), (-5.591512203216553+3.1516942977905273j), (-7.647675514221191+6.53981351852417j), (0.49189138412475586-7.676101207733154j), (-8.390585899353027+8.632863998413086j), (-3.208780288696289-2.8671162128448486j), (-2.109487533569336+4.640879154205322j), (-1.2068073749542236-1.2983758449554443j), (6.5519819259643555-4.6832709312438965j), (7.290004730224609-8.994447708129883j), (-4.97996711730957+7.371578216552734j), (-0.6448127031326294-2.357456684112549j), (3.6628170013427734+2.1305902004241943j), (-5.6753010749816895+0.597929835319519j), (0.08706450462341309+8.511783599853516j), (-1.844756841659546+7.567515850067139j)], [(4.0682220458984375-0.8635232448577881j), (5.867117881774902+3.0824408531188965j), (-0.09667646884918213-0.6029112339019775j), (-8.366604804992676+2.673989772796631j), (8.331289291381836+2.8050661087036133j), (-1.2064790725708008+4.973962306976318j), (-5.87094783782959+6.467299461364746j), (5.918242454528809-8.617731094360352j), (0.5837967395782471+4.429967403411865j), (4.762393951416016+5.653021812438965j), (-5.907312393188477+8.937204360961914j), (7.567562103271484-6.021176338195801j), (-4.821286678314209+1.863728642463684j), (8.757270812988281+8.690105438232422j), (-2.5415377616882324+2.667010545730591j), (-5.491522789001465+0.9122482538223267j), (6.563465118408203-1.7363977432250977j), (-6.062522888183594+0.7915166616439819j), (-1.9110438823699951+3.92461895942688j)], [(-3.9883525371551514+3.5309104919433594j), (-0.01193690299987793-3.9832069873809814j), (2.553802967071533-4.768712043762207j), (6.946449279785156+8.45888614654541j), (0.6358391046524048-2.0638365745544434j), (7.78078556060791+2.14556884765625j), (-7.171426773071289-3.729219913482666j), (3.9171581268310547-4.1138787269592285j), (-5.252228736877441+7.401278972625732j), (7.610960006713867-1.2460620403289795j), (-3.5923008918762207+0.8973909616470337j), (6.470979690551758+4.096672058105469j), (-2.7325711250305176+4.619025707244873j), (8.617109298706055-0.3953307867050171j), (-8.797018051147461-7.508010387420654j), (-1.7172532081604004-3.6326894760131836j), (-6.783660888671875+1.01239013671875j), (5.154781818389893+4.48065710067749j), (-4.264405250549316-6.833958625793457j)], [(-3.665271759033203-0.4038419723510742j), (8.305461883544922+4.065486431121826j), (5.3554582595825195-6.232623100280762j), (-7.025140762329102-1.2016446590423584j), (-2.9807968139648438+6.941169738769531j), (-6.009599685668945+5.273806571960449j), (4.910557270050049-7.327937602996826j), (6.257116317749023-5.6576433181762695j), (-7.416110515594482+3.5273966789245605j), (5.8348493576049805+5.691374778747559j), (-4.315823554992676-3.0256786346435547j), (7.2045369148254395+6.166349411010742j), (-3.5778908729553223+8.537847518920898j), (5.129094123840332-7.706512451171875j), (-4.345247268676758-0.2765582799911499j), (-2.979860305786133-5.060879707336426j), (-7.167257308959961-4.301717281341553j), (-5.212987899780273+4.1678266525268555j), (-4.615678310394287+8.824633598327637j)], [(-2.3129782676696777+6.515045166015625j), (-5.150271415710449-6.308331489562988j), (-0.1814965009689331+1.17483651638031j), (2.358120918273926-3.689655303955078j), (-3.6661901473999023-0.3293924331665039j), (7.40657377243042-7.255423545837402j), (3.7898497581481934+4.3652801513671875j), (6.91973876953125-3.4189634323120117j), (5.690218448638916-4.671996116638184j), (-7.614553451538086-6.672828674316406j), (0.7527276277542114+4.120062828063965j), (-6.063793182373047+2.1501359939575195j), (0.3297926187515259-6.152163505554199j), (-8.966443061828613+5.534429550170898j), (1.8175055980682373+0.1900860071182251j), (7.237270355224609+5.486813545227051j), (1.0747590065002441-0.8119819164276123j), (-6.732342720031738-0.8786916732788086j), (-6.7302398681640625+2.652113437652588j)], [(-8.617576599121094+0.4140526056289673j), (4.996700286865234+6.378935813903809j), (-7.976675033569336-2.664097785949707j), (2.813387393951416+2.6099631786346436j), (-8.879611015319824-7.695966720581055j), (5.112122058868408+3.2808759212493896j), (-6.442237854003906+2.1775193214416504j), (2.251290798187256-7.039570331573486j), (-1.2949930429458618+2.477529525756836j), (-6.83201789855957-1.746229648590088j), (1.4524762630462646-2.094322443008423j), (-7.46945858001709+4.344893455505371j), (0.5095853805541992-2.665708065032959j), (4.040121078491211-6.542462348937988j), (3.446025848388672+6.279078006744385j), (-0.8236216306686401-5.2667083740234375j), (3.3748831748962402+3.0756773948669434j), (-0.5580368041992188-8.868440628051758j), (1.1257950067520142+2.3094301223754883j)], [(6.924511909484863-1.834244728088379j), (3.3101205825805664-2.0338406562805176j), (5.023181915283203-0.22659516334533691j), (5.468475818634033+0.8531184196472168j), (-7.460129737854004+7.912459850311279j), (-0.5695531368255615-3.3149356842041016j), (5.901516437530518+7.52824068069458j), (-8.473978996276855+8.330808639526367j), (4.214974403381348+3.568664073944092j), (-7.887251377105713-6.250852584838867j), (2.002995491027832+6.0562744140625j), (2.805680751800537-6.3540544509887695j), (-4.830408573150635+3.4663259983062744j), (0.3730255365371704+6.537724494934082j), (-3.7541592121124268-0.012396097183227539j), (7.092514991760254+7.168906211853027j), (3.5945184230804443-6.855309009552002j), (8.361021995544434+3.043558359146118j), (-8.316805839538574+6.082033157348633j)], [(1.9672168493270874+5.178316593170166j), (-2.267627477645874+5.300209999084473j), (6.113941192626953+8.852348327636719j), (8.774282455444336-3.04417085647583j), (4.865077495574951-4.07364559173584j), (-4.925721168518066-5.318129539489746j), (-4.4930830001831055+4.215249061584473j), (-0.36987125873565674-4.672948837280273j), (-7.141180038452148+5.69735860824585j), (-2.3785293102264404-8.00155258178711j), (3.6178441047668457+8.77304744720459j), (2.817009449005127+0.7923095226287842j), (3.1245923042297363+0.17077410221099854j), (8.630340576171875-1.0178993940353394j), (1.4905850887298584+6.93306303024292j), (-8.942290306091309-7.599267959594727j), (-2.1362366676330566-7.442721366882324j), (8.934446334838867-0.8959897756576538j), (-3.4912705421447754-4.2977752685546875j)], [(4.971813201904297-0.6966769695281982j), (-5.322798728942871-8.357344627380371j), (6.025667190551758-7.13885498046875j), (-0.9961445331573486+0.1594090461730957j), (1.0888041257858276+0.6313072443008423j), (4.232239246368408-5.529372692108154j), (0.9661810398101807-4.751919746398926j), (4.183203220367432-6.865056037902832j), (-7.849267959594727+7.5135111808776855j), (-8.105125427246094-2.2328038215637207j), (2.12166166305542+4.879183769226074j), (4.437089443206787-3.685152530670166j), (-6.679144859313965-0.3405064344406128j), (-8.143035888671875+2.3728957176208496j), (-2.7588953971862793-1.610573172569275j), (-6.693603992462158+4.982250213623047j), (6.95674467086792+5.171563148498535j), (-0.8695614337921143-8.925471305847168j), (2.2203102111816406-7.753942489624023j)], [(4.746247291564941+5.889667510986328j), (-7.863820552825928-1.027048945426941j), (3.108773708343506-6.927067756652832j), (-3.3338794708251953+8.063109397888184j), (6.254585266113281-6.7963409423828125j), (3.951711416244507-0.4609944820404053j), (-5.927611351013184+3.6333932876586914j), (4.880084037780762-1.9436981678009033j), (6.619778633117676-4.2964372634887695j), (7.681230545043945+2.510213851928711j), (8.535191535949707+4.08197546005249j), (-6.225342750549316-3.6145384311676025j), (-1.0707206726074219-8.120003700256348j), (-0.09678804874420166+3.7218451499938965j), (-8.957918167114258-8.723576545715332j), (0.8691151142120361+1.2182936668395996j), (7.122137069702148+1.1476893424987793j), (0.024580836296081543-6.428763389587402j), (-5.202579021453857-7.877627372741699j)], [(-3.677286148071289+7.73414421081543j), (7.957891941070557+8.219858169555664j), (-6.76375675201416+1.7700412273406982j), (-1.8637028932571411-1.5118464231491089j), (-8.47447681427002+2.7072854042053223j), (5.897335529327393-8.506199836730957j), (-5.199525356292725+1.2880150079727173j), (2.5326266288757324-1.568796157836914j), (2.835005760192871-7.973437309265137j), (-3.6806507110595703-1.0466634035110474j), (-3.0107550621032715+1.1605349779129028j), (0.6115189790725708+2.9729037284851074j), (5.5955095291137695-8.804110527038574j), (1.0393506288528442-1.0975009202957153j), (4.663148880004883-3.6753945350646973j), (-6.922313690185547-4.939602375030518j), (-1.2470340728759766+4.891646385192871j), (1.3777027130126953+3.697011947631836j), (1.128770112991333-5.4761223793029785j)], [(-6.0183515548706055+6.140365123748779j), (1.7168068885803223-4.268215179443359j), (4.097963809967041-1.3088997602462769j), (-3.505776882171631+4.684769630432129j), (-0.12619256973266602+8.100268363952637j), (-4.336533546447754-7.427679538726807j), (-1.898288369178772+5.658662796020508j), (4.114626884460449-6.832325458526611j), (-6.213655948638916+0.5964031219482422j), (5.758100986480713-6.699227809906006j), (-8.063018798828125+7.4358086585998535j), (-8.244140625-0.35431551933288574j), (6.972755432128906-1.2132521867752075j), (3.804938793182373-5.578104019165039j), (-1.2922732830047607+6.473784923553467j), (4.584441184997559+7.0586137771606445j), (-1.862307071685791+6.592741012573242j), (-8.127883911132812-8.005379676818848j), (5.57905387878418+6.539135456085205j)], [(5.869061470031738+6.544216632843018j), (1.4839664697647095+2.0194921493530273j), (3.1020336151123047+7.530712604522705j), (2.936596155166626+3.770895004272461j), (-0.30107581615448+5.9139556884765625j), (-6.119693756103516-4.420925140380859j), (3.100083351135254+5.099053382873535j), (0.28148603439331055+4.220541954040527j), (5.785251140594482+8.147148132324219j), (2.899193286895752+3.064645767211914j), (-8.499069213867188-8.33017635345459j), (-6.379307746887207+6.895172119140625j), (8.955028533935547+6.97721529006958j), (-6.9105377197265625+8.345468521118164j), (-2.7034242153167725-4.407102108001709j), (-2.8013763427734375+2.6599607467651367j), (3.3795394897460938+0.5319185256958008j), (-2.079749584197998+7.552134990692139j), (-4.99690055847168+0.6165701150894165j)], [(-1.303975224494934-8.05166244506836j), (-1.0586947202682495-6.006527900695801j), (7.540793418884277+4.830312728881836j), (6.806849956512451+3.4453649520874023j), (5.017423629760742+7.680054664611816j), (5.1599040031433105-7.807504653930664j), (-1.8112270832061768-7.895357131958008j), (7.481167793273926-8.895532608032227j), (-6.708138465881348+3.0482876300811768j), (-1.9093347787857056+0.6806051731109619j), (-0.1354161500930786-3.7996826171875j), (-7.315408706665039+7.007596015930176j), (-1.95726478099823+3.87912654876709j), (-0.7605403661727905-4.49144172668457j), (-7.715857982635498-0.6934175491333008j), (-5.374335765838623+8.177284240722656j), (4.455524444580078+1.4017127752304077j), (2.6541175842285156+2.3331098556518555j), (4.087342262268066-4.120404243469238j)], [(-7.321560382843018-1.568395972251892j), (3.321143388748169+0.930467963218689j), (-8.335343360900879+0.16393232345581055j), (-4.027063369750977+2.0473785400390625j), (-6.135986328125+0.20048224925994873j), (-0.15121221542358398-0.5075018405914307j), (-0.949793815612793+1.1515388488769531j), (8.079395294189453+2.6808507442474365j), (-3.100508213043213+2.4054415225982666j), (-5.670599937438965-8.06799030303955j), (-4.5911455154418945-4.2829718589782715j), (4.556493759155273-5.041386604309082j), (-4.962556838989258+8.509016990661621j), (-2.0963706970214844-7.575423240661621j), (-0.4126213788986206-4.471508502960205j), (-2.1596598625183105-6.352423667907715j), (-7.84091329574585+5.150501251220703j), (-7.54697322845459+1.0642726421356201j), (4.706325054168701+6.073249816894531j)], [(-7.9228291511535645+5.656391620635986j), (-1.1967759132385254-2.5496156215667725j), (4.859900951385498-6.2295355796813965j), (-6.963488578796387-2.184814929962158j), (-7.186338424682617+1.365601658821106j), (4.0977020263671875+4.601558208465576j), (0.04801797866821289+6.151588439941406j), (-1.3948785066604614-6.74710750579834j), (0.6525031328201294+1.3607125282287598j), (7.395735263824463+5.376671314239502j), (3.7488903999328613-4.22378396987915j), (3.0605216026306152-6.764834880828857j), (-0.15575802326202393-7.308595657348633j), (7.448408603668213-2.49410343170166j), (-8.577706336975098+1.282427430152893j), (2.17769718170166-6.032732009887695j), (-7.641149044036865-6.774686813354492j), (-4.4161787033081055-1.757811427116394j), (5.699207305908203-2.3273355960845947j)], [(7.1651811599731445+6.362510681152344j), (-4.887264728546143+4.08884859085083j), (-7.754948616027832+2.218151569366455j), (8.065112113952637-4.5891876220703125j), (6.783936500549316-5.074131011962891j), (-7.750385761260986-5.829799652099609j), (3.3120667934417725+6.592242240905762j), (0.7904459238052368-4.698853492736816j), (-8.237220764160156+2.9665167331695557j), (-8.385738372802734-7.956817150115967j), (-2.5782971382141113+6.643594741821289j), (-3.815883159637451+5.312921524047852j), (-1.9027740955352783+1.4179229736328125j), (3.6256890296936035-4.896005630493164j), (2.5738885402679443+3.489309310913086j), (-0.3153280019760132-3.5608770847320557j), (-2.2168779373168945+0.33724701404571533j), (-7.662023067474365-4.6483283042907715j), (6.167590618133545-3.41430401802063j)]], [[(-1.188896656036377-7.03894567489624j), (-4.985467910766602-7.940093040466309j), (8.900891304016113-1.0593405961990356j), (5.542984485626221-4.597760200500488j), (-1.8395179510116577+0.6615593433380127j), (3.6984262466430664-1.8105747699737549j), (1.0731250047683716-5.292911529541016j), (-5.3869476318359375-2.5891427993774414j), (-3.2434654235839844-3.9413108825683594j), (-2.88130521774292+8.195351600646973j), (5.781176567077637-8.609249114990234j), (-3.635286808013916-5.781279563903809j), (8.94955062866211+0.560927152633667j), (-2.8826022148132324-0.6248989105224609j), (-1.4158834218978882+8.80591869354248j), (2.8183655738830566+7.409233093261719j), (7.258662700653076+7.107237815856934j), (-8.776152610778809+6.871010780334473j), (-8.833609580993652+0.9372217655181885j)], [(4.996308326721191-3.482138156890869j), (2.546043872833252+3.496894598007202j), (5.167216777801514+5.918951988220215j), (1.272217869758606-6.602398872375488j), (-7.607678413391113+7.807155132293701j), (-6.03732967376709+6.791997909545898j), (-1.9289932250976562-3.727210521697998j), (7.744217872619629-3.3887007236480713j), (5.073701858520508+4.569793224334717j), (5.526844024658203+7.737339496612549j), (-2.259373664855957+2.1042261123657227j), (5.37258243560791+6.905869483947754j), (0.7497385740280151-1.2685271501541138j), (8.81071662902832+8.027106285095215j), (-2.3296475410461426+8.466156959533691j), (-0.22638916969299316-8.32454776763916j), (-3.719125270843506-8.133892059326172j), (-5.729294776916504-4.0918965339660645j), (2.9045052528381348+3.730874538421631j)], [(5.052430152893066+1.8621042966842651j), (1.8936578035354614-3.177769660949707j), (4.107130527496338+1.1949037313461304j), (-6.851982116699219+8.302937507629395j), (0.92729651927948-2.356490135192871j), (7.201313018798828-0.30060267448425293j), (-8.495789527893066+3.0507607460021973j), (-7.692185878753662+5.120047569274902j), (-4.558510780334473+2.3216450214385986j), (4.176045894622803-0.30065953731536865j), (3.5766453742980957+0.9416903257369995j), (7.026941299438477-0.7707359790802002j), (-7.3159966468811035+8.144998550415039j), (3.0781469345092773+5.373692989349365j), (2.5554423332214355-7.40836238861084j), (-1.9568860530853271+2.0011703968048096j), (-3.544311761856079+6.281641006469727j), (-6.52849006652832+5.026706695556641j), (-3.146914482116699+4.245609760284424j)], [(-6.265060901641846+5.083438396453857j), (-8.54139518737793+2.177189826965332j), (7.108327865600586-0.9432996511459351j), (-6.789117336273193-3.4323692321777344j), (3.478348731994629+6.472696304321289j), (-1.5570255517959595-8.415424346923828j), (2.1956026554107666-3.5866336822509766j), (-3.0160269737243652-1.2921638488769531j), (5.326745986938477-2.8283658027648926j), (7.729997634887695+7.210456848144531j), (-4.325999736785889+0.3370699882507324j), (3.993150472640991-5.484766483306885j), (-0.11742711067199707-6.3262128829956055j), (-4.057061195373535-5.749446868896484j), (-1.4365578889846802+3.537184715270996j), (4.39747953414917-0.9187102317810059j), (1.872796654701233-5.205646514892578j), (2.6380438804626465+4.493682861328125j), (4.255982398986816+4.723183631896973j)], [(0.7470552921295166+5.05767297744751j), (-4.197731018066406+8.672472953796387j), (4.646734237670898+6.166875839233398j), (-4.501871109008789-8.660308837890625j), (5.221848964691162-7.882912635803223j), (5.020720958709717-2.4938085079193115j), (-5.502904891967773+4.4059672355651855j), (-1.7431762218475342-8.212181091308594j), (-0.7620724439620972-6.519242286682129j), (-8.958122253417969-3.770425319671631j), (2.868960380554199+4.956934928894043j), (6.095137596130371-7.404720783233643j), (4.725085735321045-6.990006446838379j), (-2.594630718231201-3.885093927383423j), (4.43928337097168+0.40240323543548584j), (7.3563079833984375-7.047232627868652j), (-3.4422945976257324-2.487381935119629j), (-6.648161888122559+1.747328281402588j), (3.8918113708496094-1.7063945531845093j)], [(-2.795712471008301-7.898899555206299j), (3.3421902656555176-0.20113778114318848j), (-4.361177444458008+5.501603126525879j), (-2.430818557739258+0.5976637601852417j), (-5.645905017852783+3.3496220111846924j), (1.6378061771392822+7.406312942504883j), (5.371942043304443+1.1743590831756592j), (3.047848701477051+2.5059406757354736j), (-1.5254130363464355+2.3111767768859863j), (0.4480276107788086-5.110943794250488j), (-5.100137710571289+6.757730007171631j), (5.878413200378418-1.8332126140594482j), (-8.891408920288086+2.314540386199951j), (-6.7533369064331055-8.070124626159668j), (-3.241492509841919+8.966211318969727j), (-4.2894134521484375-6.457261562347412j), (7.717100620269775+6.5222320556640625j), (-2.871182441711426-7.237061500549316j), (-8.880349159240723-7.672351837158203j)], [(-5.669592380523682+7.4232096672058105j), (-1.6855194568634033-1.7377817630767822j), (-6.573463439941406+0.4105185270309448j), (0.27785325050354004+4.283085346221924j), (-2.2962894439697266+2.7593600749969482j), (-6.418205261230469+4.78605842590332j), (-1.5151927471160889+5.773155689239502j), (-0.26737654209136963+0.4548994302749634j), (-5.429548263549805+7.46968936920166j), (-5.777763366699219-8.39028549194336j), (0.8833898305892944+8.926755905151367j), (-6.654037952423096-7.403492450714111j), (-3.095004081726074+2.245530366897583j), (6.941669464111328-8.396997451782227j), (-6.190833568572998-3.109482765197754j), (-4.65009880065918+8.294366836547852j), (-0.45491552352905273+7.142139911651611j), (2.9875378608703613+1.706228256225586j), (-6.766014099121094+8.625401496887207j)], [(3.2838199138641357-8.08694839477539j), (2.541965961456299-5.565709114074707j), (-0.16722607612609863-3.1414384841918945j), (-4.257573127746582-0.6022202968597412j), (-3.7753829956054688+4.919869899749756j), (8.38249397277832-1.6829370260238647j), (6.371002674102783+0.5177875757217407j), (-5.9857988357543945+4.0882720947265625j), (-7.447064399719238-2.530099868774414j), (-0.46409833431243896+8.141944885253906j), (2.0721888542175293+6.842154502868652j), (-8.183327674865723-2.2885701656341553j), (1.8507413864135742-5.546410083770752j), (-5.216131687164307-2.038778305053711j), (-0.47678303718566895+4.596053123474121j), (0.2842165231704712-1.9250761270523071j), (-3.5549020767211914+1.2677686214447021j), (2.6351747512817383-0.7780519723892212j), (3.5721466541290283+4.934083461761475j)], [(-5.214805603027344-1.929523229598999j), (-7.897681713104248+1.968523621559143j), (6.355700492858887+3.272831439971924j), (-8.778944969177246+4.178306579589844j), (4.734969139099121+6.518044471740723j), (1.729974389076233+2.8669371604919434j), (3.4608542919158936+7.61117696762085j), (3.2738914489746094+8.770625114440918j), (7.594784259796143+1.4812971353530884j), (-1.1785712242126465-1.1904029846191406j), (-2.416912794113159+8.35825252532959j), (8.692122459411621-2.238624095916748j), (-8.95047664642334-4.866963863372803j), (6.695056438446045-3.463186740875244j), (-5.847936630249023+1.8279790878295898j), (0.004981398582458496-5.318448066711426j), (-6.792436599731445+7.33617639541626j), (5.200163841247559-2.807227849960327j), (0.6301174163818359-8.345148086547852j)], [(-3.8644516468048096-3.8406808376312256j), (-4.9499287605285645+7.9735002517700195j), (8.973967552185059-6.56505012512207j), (8.241881370544434+5.97230339050293j), (-8.343450546264648-3.208225727081299j), (6.92432975769043+6.713169097900391j), (-8.849952697753906-8.670683860778809j), (7.88618803024292+4.76519775390625j), (0.5585356950759888-7.617485523223877j), (2.3265416622161865+7.176226615905762j), (4.31410026550293+0.6638027429580688j), (-7.064069747924805-7.045849800109863j), (-2.94144868850708-5.391429901123047j), (-0.28638267517089844+1.4749703407287598j), (8.903055191040039-5.548491477966309j), (-5.661361217498779-6.106877326965332j), (5.489965915679932-2.553741931915283j), (-0.48548948764801025+3.331096649169922j), (8.644933700561523+1.2751092910766602j)], [(-2.615910053253174-1.1884739398956299j), (1.6137993335723877-1.236438274383545j), (-2.4072890281677246+8.899432182312012j), (-1.5507642030715942-6.6590728759765625j), (1.6432167291641235+3.031578540802002j), (7.588989734649658-2.9977688789367676j), (8.166727066040039-7.336588382720947j), (-2.9986989498138428-7.673393249511719j), (-3.483579158782959+6.233795166015625j), (-8.495372772216797-2.6318469047546387j), (-3.3677420616149902-6.776449680328369j), (-6.134096145629883+3.7453551292419434j), (6.107767581939697-5.817416191101074j), (-2.7069132328033447+5.614836692810059j), (-5.170352935791016+6.673221111297607j), (-4.852402687072754-0.2983839511871338j), (-6.1417317390441895-6.716741561889648j), (4.98539924621582+8.136777877807617j), (2.262575149536133+6.165419101715088j)], [(-3.3012049198150635-4.1630048751831055j), (-2.2016053199768066+6.13785457611084j), (2.333658218383789+4.265338897705078j), (-1.7267954349517822-7.690443515777588j), (-7.391548156738281-0.6386640071868896j), (-0.668094277381897+4.747905731201172j), (-7.3812055587768555-7.029689788818359j), (-3.7606210708618164-6.973964691162109j), (4.83221960067749-7.610851764678955j), (5.239473342895508+1.1618599891662598j), (-0.4348944425582886-5.166652202606201j), (4.204631805419922-2.4611456394195557j), (-4.02932071685791+5.346266746520996j), (-1.5114634037017822+7.900373458862305j), (4.353090286254883+8.479255676269531j), (-8.568942070007324+3.4002504348754883j), (-8.983992576599121-2.4549636840820312j), (3.3304367065429688+6.656071186065674j), (-2.687751531600952-8.697035789489746j)], [(-3.18485164642334-2.2519707679748535j), (-1.6069200038909912-8.857436180114746j), (-1.0477888584136963+5.47780704498291j), (2.2923712730407715-5.711787700653076j), (0.7419354915618896-4.912153720855713j), (5.517287731170654+2.394655704498291j), (-8.223953247070312+0.25098717212677j), (-7.886090278625488+6.396597385406494j), (-8.41799545288086+7.8981709480285645j), (1.9300307035446167+0.8364822864532471j), (4.864373683929443+3.757967948913574j), (-8.938565254211426+7.6845598220825195j), (-1.276788353919983-1.24524986743927j), (-3.1201634407043457+8.613706588745117j), (1.7196446657180786-5.171719551086426j), (4.252072811126709-3.7280280590057373j), (-5.935171604156494-8.85970687866211j), (-2.1381819248199463+0.06392776966094971j), (1.2097277641296387-0.8250678777694702j)], [(6.381281852722168-8.199495315551758j), (-7.923537254333496+2.078990936279297j), (-1.0564674139022827+6.722872257232666j), (-8.969880104064941-6.212100982666016j), (-1.7695648670196533+1.800161361694336j), (7.39847993850708+7.722718238830566j), (-2.778136730194092+3.1084022521972656j), (-0.3216022253036499+7.828701019287109j), (-3.757643938064575-1.0084601640701294j), (-4.155632019042969-1.9842756986618042j), (-5.1374969482421875+7.713253021240234j), (-8.36501693725586-1.4383925199508667j), (0.7136328220367432-5.386481761932373j), (-4.031467437744141+2.403106927871704j), (-8.265564918518066-1.332793951034546j), (1.6076881885528564+6.008214950561523j), (-0.04445493221282959-5.03636360168457j), (5.89950704574585-6.4569172859191895j), (1.5168911218643188-6.6153435707092285j)], [(-4.9755859375-4.489999771118164j), (-5.292352676391602-8.322713851928711j), (8.296184539794922-1.5203189849853516j), (-5.8404951095581055+3.70892333984375j), (-5.466434478759766+7.2552690505981445j), (2.8450534343719482+3.4053850173950195j), (-2.6115682125091553+3.149282455444336j), (4.9649457931518555-5.282889366149902j), (-4.2025041580200195+0.4488934278488159j), (-0.6679151058197021+1.9488415718078613j), (8.491789817810059+1.0216577053070068j), (8.629735946655273+1.4315721988677979j), (7.124564170837402-8.552494049072266j), (8.59716796875+2.2287302017211914j), (-7.800601959228516+7.404006004333496j), (-4.840405464172363-3.3628034591674805j), (-2.691037654876709+6.440165042877197j), (6.945558547973633-1.6803299188613892j), (-1.28605055809021+7.428745746612549j)], [(-4.708048343658447-1.4363003969192505j), (2.8965260982513428-7.929969310760498j), (2.38004732131958-6.851412296295166j), (-7.341359615325928-4.505687236785889j), (-4.871045112609863+6.316941261291504j), (-2.882223606109619-7.506828308105469j), (-0.8213514089584351+6.728679656982422j), (7.265533447265625-3.7314999103546143j), (3.499568223953247-7.126038074493408j), (5.7013068199157715-8.476724624633789j), (4.221242427825928-1.40769624710083j), (-2.091231346130371+0.6828088760375977j), (2.2103075981140137-7.8765716552734375j), (-5.556265830993652+5.43473482131958j), (-5.380082130432129+2.016578197479248j), (-8.86147689819336-0.5910032987594604j), (0.38882482051849365+5.872956275939941j), (8.260143280029297-7.52328634262085j), (0.11324179172515869+7.37168025970459j)], [(-6.600250244140625+5.851779937744141j), (-3.747126579284668+8.379776954650879j), (-7.094549179077148+0.0891716480255127j), (1.9500056505203247+2.0180253982543945j), (-6.558899879455566-6.370152950286865j), (-5.800047397613525+1.9614940881729126j), (-1.424774408340454-4.780797004699707j), (-5.283792972564697+5.1677350997924805j), (8.460216522216797-6.658994674682617j), (5.596346378326416+8.94935131072998j), (5.831185817718506+8.324797630310059j), (-5.789667129516602+5.449332237243652j), (1.846524953842163-3.747694969177246j), (-4.597991943359375+3.493598699569702j), (7.959207534790039+2.039327621459961j), (-7.121524810791016-0.6909928321838379j), (2.8400065898895264-6.185173988342285j), (-0.4843168258666992-6.561495304107666j), (3.159976005554199-6.028119087219238j)], [(6.813255310058594-0.1359708309173584j), (-0.5318820476531982+5.718677520751953j), (-8.740823745727539-4.962586402893066j), (-3.3965272903442383+3.514561653137207j), (0.3749738931655884+6.140042304992676j), (2.117854118347168-1.0196696519851685j), (-8.59339714050293+4.972262859344482j), (-2.3867475986480713-2.16096568107605j), (-2.4139065742492676+0.3944091796875j), (2.699723720550537+8.229536056518555j), (6.1474385261535645+7.904994487762451j), (-8.81013298034668+8.775399208068848j), (-2.182546615600586+6.493975639343262j), (8.844853401184082+4.130703926086426j), (8.19855785369873-0.6346771717071533j), (-5.640009880065918+1.7796252965927124j), (-5.628363609313965+1.6041101217269897j), (-7.062344551086426+8.84130859375j), (5.499507904052734-8.832551956176758j)], [(-6.8161420822143555-6.594714164733887j), (-6.800029754638672-5.472108840942383j), (-5.920170783996582-2.747814655303955j), (8.21450424194336-4.174902439117432j), (-0.24689090251922607-8.344388961791992j), (8.148923873901367-4.55837345123291j), (4.33315896987915-8.181838035583496j), (1.7016223669052124+1.570269227027893j), (7.469085216522217-3.98110294342041j), (8.569782257080078+8.5779390335083j), (8.762187004089355-7.668858528137207j), (2.230720281600952-6.817680835723877j), (7.973399639129639+0.18912255764007568j), (6.45034122467041+6.885990142822266j), (4.235754013061523+5.868037223815918j), (-0.308465838432312-7.3964691162109375j), (-4.76628303527832-7.262679576873779j), (-3.0722815990448-6.469432353973389j), (0.9000624418258667+2.7550342082977295j)]]], dtype=torch.complex64)\nbuffer = torch.zeros(6860, dtype=torch.complex64)\nout = buffer.as_strided((19, 19, 19), (361, 19, 1), 0)\n\nright = torch.slice_scatter(plain(x), y, 0, 10, 20, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.slice_scatter(x, y, 0, 10, 20, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      19,
+      19,
+      19
+     ],
+     "stride": [
+      1,
+      1,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "take_along_dim",
+   "mode": "out",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "overlapping"
+   ],
+   "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
+   "cases": 40,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([9, 9, 9, 9, 9, 2, -5, -2, -2, 3074457345618258602]).as_strided((5, 5), (1, 1), 0)\ny = torch.tensor([[0, 0], [4, 4], [1, 1], [3, 3], [1, 1]])\nbuffer = torch.zeros(11, dtype=torch.int64)\nout = buffer.as_strided((10,), (1,), 0)\n\nright = torch.take_along_dim(plain(x), y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.take_along_dim(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      5,
       5
+     ],
+     "stride": [
+      1,
+      1
      ],
      "offset": 0
     }
@@ -507,16 +692,116 @@
     "transposed"
    ],
    "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
-   "cases": 10,
-   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([[0, 0, 0], [5, 5, 5], [8, 8, 8]])\ny = torch.tensor([0, 4, 1, 3074457345618258602, 3074457345618258602, 0, 4, 1, 3074457345618258602]).as_strided((3, 2), (1, 5), 0)\n\nprint(torch.take_along_dim(x, y))\nprint(torch.take_along_dim(plain(x), plain(y)))  # same numbers, contiguous\n",
+   "cases": 45,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 5, 1, 3074457345618258602, 3074457345618258602, 6, 5, -5, 3074457345618258602, 3074457345618258602, 9, 7, 2, 3074457345618258602]).as_strided((3, 3), (1, 5), 0)\ny = torch.tensor([[0], [4], [1]])\n\nprint(torch.take_along_dim(x, y))\nprint(torch.take_along_dim(plain(x), plain(y)))  # same numbers, contiguous\n",
    "tensors": [
     {
      "shape": [
       3,
+      3
+     ],
+     "stride": [
+      1,
+      5
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "tensordot",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "bool",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "NotImplementedError: \"dot\" not implemented for 'Bool'",
+   "cases": 2,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([[[True], [True]], [[False], [True]]])\ny = torch.tensor([False, False, False, True, False]).as_strided((2, 1, 2), (1, 2, 2), 0)\n\nprint(torch.functional.tensordot(x, y, dims=([0, 1], [2, 0])))\nprint(torch.functional.tensordot(plain(x), plain(y), dims=([0, 1], [2, 0])))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      1,
       2
      ],
      "stride": [
       1,
+      2,
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "tril",
+   "mode": "",
+   "kind": "crashes",
+   "dtype": "",
+   "device": "cpu",
+   "layout": [],
+   "detail": "exit code -5; last case [\"tril\", \"out\", \"torch.int64\", {\"0\": [[5, 10, 1, 5], [1, 15, 150, 0], 3], \"-1\": [[5, 10, 1, 5], [1, 5, 1, 50], 5]}]",
+   "cases": 1,
+   "script": "",
+   "tensors": []
+  },
+  {
+   "op": "triu",
+   "mode": "out",
+   "kind": "writes out of bounds",
+   "dtype": "bool",
+   "device": "cpu",
+   "layout": [
+    "gaps"
+   ],
+   "detail": "cells around tensor -1 were overwritten",
+   "cases": 6,
+   "script": "import torch\n\nx = torch.tensor([[[[True]]], [[[True]]]])\nbuffer = torch.zeros(4, dtype=torch.bool)\nout = buffer.as_strided((2, 1, 1, 1), (2, 1, 1, 1), 0)\n\nright = torch.triu(x)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.triu(x, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      1,
+      1,
+      1
+     ],
+     "stride": [
+      2,
+      1,
+      1,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "triu",
+   "mode": "out",
+   "kind": "wrong result",
+   "dtype": "bool",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "off by 1e+10 of the largest value",
+   "cases": 2,
+   "script": "import torch\n\nx = torch.tensor([[[[True, True, False, True, False]], [[True, True, True, True, False]], [[False, True, False, True, True]], [[False, True, True, False, True]], [[False, True, True, True, False]]], [[[True, True, False, True, False]], [[True, True, True, True, False]], [[False, True, False, True, True]], [[False, True, True, False, True]], [[False, True, True, True, False]]]])\nbuffer = torch.zeros(51, dtype=torch.bool)\nout = buffer.as_strided((2, 5, 1, 5), (25, 1, 5, 5), 0)\n\nright = torch.triu(x)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.triu(x, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      5,
+      1,
+      5
+     ],
+     "stride": [
+      25,
+      1,
+      5,
       5
      ],
      "offset": 0

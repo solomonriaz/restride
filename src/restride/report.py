@@ -6,7 +6,7 @@ from typing import Any
 
 import torch
 
-from .arena import Arena, Layout, poisons
+from .arena import GUARD, Arena, Layout, poisons
 from .oracle import Failure
 
 
@@ -30,22 +30,31 @@ def _literal(x: Any, names: dict[int, str]) -> str:
 def script(f: Failure, public_name: str) -> str:
     """A standalone reproduction: the same numbers twice, with different answers."""
     call, lines, names, plain = f.call, ["import torch", ""], {}, {}
-    if call.mode != "out":  # clone() alone would keep an unusual order of dimensions
+    if call.mode != "out" or any(i >= 0 and not v.is_plain for i, v in f.layouts.items()):
+        # clone() alone would keep an unusual order of dimensions
         lines += ["plain = lambda t: t.clone(memory_format=torch.contiguous_format)", ""]
     on = "" if f.device == "cpu" else f", device={f.device!r}"
     leaves = call.leaves()[0]
     shown = [i for i in call.slots() if leaves[i] is not call.kwargs.get("out")]
+    # Everything but a wrong gradient shows in the forward pass. It may still take inputs that require gradients.
+    forward = call.mode == "grad" and f.kind not in ("wrong gradient", "refuses")
+    spare = GUARD if f.kind == "reads out of bounds" else 1
+    everywhere = f.kind == "reads out of bounds" and all(v.is_plain for v in f.layouts.values())
     for n, i in enumerate(shown):
         t, var = leaves[i], "xyzwabcd"[n] if n < 8 else f"t{n}"
         layout = f.layouts.get(i)
-        if layout is None or layout.is_plain:
+        if everywhere:
+            layout = Layout.plain(tuple(t.shape))
+        if layout is None or (layout.is_plain and not everywhere):
             lines.append(f"{var} = {_tensor(t)[:-1]}{on})")
         else:
-            a = Arena(t, layout, poisons(t.dtype)[1], "cpu")
-            size = layout.offset + layout.reach + 1
+            a = Arena(t, layout, poisons(t.dtype)[f.poison], "cpu")
+            size = layout.offset + layout.reach + spare
             lines.append(
                 f"{var} = {_tensor(a.before[:size])[:-1]}{on}).as_strided({layout.shape}, {layout.stride}, {layout.offset})"
             )
+        if forward and t.dtype.is_floating_point:
+            lines.append(f"{var}.requires_grad_()")
         names[id(t)], plain[id(t)] = var, f"plain({var})"
     method = call.mode == "inplace"
 
@@ -67,14 +76,22 @@ def script(f: Failure, public_name: str) -> str:
             "",
         ]
         lines += [
-            "right = " + invoke(names),
+            "right = " + invoke({**names, **{id(leaves[i]): plain[id(leaves[i])] for i in f.layouts if i in shown}}),
             "view = out[...]  # the same cells, in case the call replaces out's strides",
             invoke(names, "out"),
             "print(view)",
             "print(right)  # what should be there",
             "print(buffer)  # cells that are not part of the view should still be 0",
         ]
-    elif call.mode == "grad":
+    elif f.kind == "modifies its input":
+        lines += [
+            "",
+            f"before = [{', '.join(plain.values())}]",
+            invoke(names),
+            f"print([{', '.join(names.values())}])",
+            "print(before)  # what the arguments were",
+        ]
+    elif call.mode == "grad" and not forward:
         lines += [
             "",
             "def gradient(*inputs):",

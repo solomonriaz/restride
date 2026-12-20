@@ -143,14 +143,18 @@ def test_random_and_ill_conditioned_operators_are_left_alone():
         judge(lambda x: torch.sin(x * 1e6), GAPS)
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.complex64])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64, torch.complex64])
 def test_rounding_noise_around_zero_is_not_a_defect(dtype):
     """The spread of equal numbers is 0 up to rounding, and the rounding depends on the order. This once produced
-    a false report against masked.std, because complex inputs were not checked for sensitivity."""
+    false reports against masked.std, for complex inputs, and against std, det and others for double precision."""
     same = torch.full((3, 4), 0.505, dtype=dtype)
-    spread = lambda x: (x - x.mean() * (1 + 1e-7 * x.is_contiguous())).abs().pow(2).mean().sqrt()  # noqa: E731
-    with pytest.raises(Skip, match="ill-conditioned"):
-        judge(spread, TURNED, x=same)
+    last = torch.finfo(dtype).eps
+    spread = lambda x: (x - x.mean() * (1 + last * x.is_contiguous())).abs().pow(2).mean().sqrt()  # noqa: E731
+    try:
+        found = judge(spread, TURNED, x=same)
+    except Skip:
+        found = None
+    assert found is None
 
 
 def test_last_digit_jitter_is_not_a_stray_read():

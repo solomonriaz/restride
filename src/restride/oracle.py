@@ -35,6 +35,10 @@ SILENT: tuple[Kind, ...] = (
 Mode = Literal["plain", "inplace", "out", "grad"]
 
 
+# How operators say no. Anything else, a NameError for instance, is a mistake in restride and must surface as one.
+REFUSALS = (RuntimeError, ValueError, TypeError, IndexError, AssertionError)
+
+
 @dataclass(frozen=True)
 class Call:
     """An operator with concrete arguments. Tensors inside ``args`` are the values to lay out in memory."""
@@ -84,6 +88,8 @@ class Failure:
     device: str
     got: Any = None
     want: Any = None
+    poison: int = 1
+    """Which of the two poisons shows it."""
 
 
 class Skip(Exception):
@@ -101,7 +107,7 @@ def tensors(x: Any) -> list[torch.Tensor]:
     return [t for t in tree_flatten(x)[0] if isinstance(t, torch.Tensor)]
 
 
-def _run(call: Call, layouts: Layouts, which: int, device: str, seed: int = 0) -> Outcome:
+def run(call: Call, layouts: Layouts, which: int, device: str, seed: int = 0) -> Outcome:
     """Executes the call with every tensor in an arena. ``which`` picks one of the two poisons."""
     leaves, _ = call.leaves()
     arenas: dict[int, Arena] = {}
@@ -199,8 +205,8 @@ def _nudged(call: Call, rng: torch.Generator) -> Call:
     for i in call.slots():
         t = leaves[i]
         if t.dtype.is_floating_point or t.dtype.is_complex:
-            noise = 2 * torch.rand(t.shape, generator=rng) - 1
-            leaves[i] = t * (1 + 4 * torch.finfo(t.dtype).eps * noise).to(t.dtype)
+            noise = 2 * torch.rand(t.shape, generator=rng, dtype=torch.float64) - 1  # float32 would round to nothing
+            leaves[i] = (t * (1 + 4 * torch.finfo(t.dtype).eps * noise)).to(t.dtype)
     return call.with_leaves(leaves)
 
 
@@ -222,7 +228,7 @@ class Oracle:
         """The result on plain copies, and how much it may legitimately vary. Raises :class:`Skip` if the
         call fails, is random, or is so ill-conditioned that rounding decides the answer."""
         try:
-            base = _run(call, {}, 0, self.device, seed=0)
+            base = run(call, {}, 0, self.device, seed=0)
             if call.mode in ("out", "inplace"):
                 # A target of another shape may be resized, or refused. Either way the case is about that.
                 target = call.kwargs["out"] if call.mode == "out" else call.args[0]
@@ -233,12 +239,12 @@ class Oracle:
                 )
                 if not isinstance(right, torch.Tensor) or right.shape != target.shape:
                     raise Skip("the target has the wrong shape")
-            other_seed = _run(call, {}, 0, self.device, seed=1)
-            other_poison = _run(call, {}, 1, self.device, seed=0)
+            other_seed = run(call, {}, 0, self.device, seed=1)
+            other_poison = run(call, {}, 1, self.device, seed=0)
         except Skip:
             raise
-        except Exception as e:
-            raise Skip(f"{type(e).__name__}: {str(e).splitlines()[0][:120]}") from None
+        except REFUSALS as e:
+            raise Skip(f"{type(e).__name__}: {(str(e).splitlines() or [''])[0][:120]}") from None
         # GPUs add numbers up in whatever order threads finish, so identical calls may differ in the last digits.
         if _differ(base, other_seed) > _rounding(call):
             raise Skip("random, or leaves memory uninitialised")
@@ -253,7 +259,7 @@ class Oracle:
                 _values(base.result),
             )
         try:
-            rough = _run(_nudged(call, torch.Generator().manual_seed(0)), {}, 0, self.device)
+            rough = run(_nudged(call, torch.Generator().manual_seed(0)), {}, 0, self.device)
         except Exception:
             raise Skip("fails for slightly different inputs") from None
         wobble = _differ(base, rough)
@@ -270,21 +276,21 @@ class Oracle:
         base, wobble = standard
         allowed = max(50 * wobble, _rounding(call))
 
-        def fail(kind: Kind, detail: str, got: Any = None, want: Any = None) -> Failure:
-            return Failure(call, layouts, kind, detail, self.device, got, want)
+        def fail(kind: Kind, detail: str, got: Any = None, want: Any = None, poison: int = 1) -> Failure:
+            return Failure(call, layouts, kind, detail, self.device, got, want, poison)
 
         seen = []
         for which in (0, 1):
             try:
-                seen.append(_run(call, layouts, which, self.device))
+                seen.append(run(call, layouts, which, self.device))
             except Skip:
                 raise
-            except Exception as e:
-                return fail("refuses", f"{type(e).__name__}: {str(e).splitlines()[0][:160]}")
+            except REFUSALS as e:
+                return fail("refuses", f"{type(e).__name__}: {(str(e).splitlines() or [''])[0][:160]}")
         written = {-1} if call.mode == "out" else {call.slots()[0]} if call.mode == "inplace" else set()
         expected = written | call.updated()
-        for run in seen:
-            for i, a in run.arenas.items():
+        for one in seen:
+            for i, a in one.arenas.items():
                 if a.trespassed():
                     return fail("writes out of bounds", f"cells around tensor {i} were overwritten")
                 if i not in expected and a.touched():
@@ -296,10 +302,10 @@ class Oracle:
             (w,) = written
             want, got = [base.arenas[w].contents()], [[r.arenas[w].contents()] for r in seen]
         if spread(want, got[0]) > allowed or spread(want, got[1]) > allowed:
-            worse = 0 if spread(want, got[0]) > allowed else 1
+            worse = 1 if spread(want, got[1]) > allowed else 0
             if spread(got[0], got[1]) > allowed:
                 return fail(
-                    "reads out of bounds", "the result depends on what lies around the tensor", got[worse], want
+                    "reads out of bounds", "the result depends on what lies around the tensor", got[worse], want, worse
                 )
             if (
                 written
@@ -312,11 +318,12 @@ class Oracle:
                 f"off by {min(spread(want, got[worse]), 9.99e9):.2g} of the largest value",
                 got[worse],
                 want,
+                worse,
             )
         g = [_grads(r) for r in seen]
         if call.mode == "grad" and (spread(_grads(base), g[0]) > allowed or spread(_grads(base), g[1]) > allowed):
-            worse = 0 if spread(_grads(base), g[0]) > allowed else 1
-            return fail("wrong gradient", "the result is right, its gradient is not", g[worse], _grads(base))
+            worse = 1 if spread(_grads(base), g[1]) > allowed else 0
+            return fail("wrong gradient", "the result is right, its gradient is not", g[worse], _grads(base), worse)
         return None
 
 

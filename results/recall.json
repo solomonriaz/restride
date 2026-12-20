@@ -34,7 +34,7 @@
    "what": "isin refuses a transposed matrix",
    "op": "isin",
    "present": true,
-   "hunt": false,
+   "hunt": true,
    "check": true
   },
   {
@@ -52,7 +52,7 @@
    "what": "lu_solve with a batch dimension of size 1",
    "op": "linalg.lu_solve",
    "present": true,
-   "hunt": false,
+   "hunt": true,
    "check": true
   },
   {
@@ -61,7 +61,7 @@
    "what": "matrix_exp refuses a channels-last batch",
    "op": "matrix_exp",
    "present": true,
-   "hunt": false,
+   "hunt": true,
    "check": true
   },
   {
@@ -151,7 +151,7 @@
    "what": "batch_norm backward, channels last with width 1, evaluation",
    "op": "nn.functional.batch_norm",
    "present": true,
-   "hunt": false,
+   "hunt": true,
    "check": true
   },
   {
@@ -160,7 +160,7 @@
    "what": "batch_norm backward, channels last with width 1, training",
    "op": "nn.functional.batch_norm",
    "present": true,
-   "hunt": false,
+   "hunt": true,
    "check": true
   },
   {
