@@ -176,7 +176,8 @@ What is left out on principle, with the reason, is in [`catalogue.py`](src/restr
 * It finds operators that treat layouts differently. One that is wrong in the same way everywhere passes.
 * The tensors are small. Code that only runs for tens of thousands of elements is not reached.
 * Half precision is not covered: the tolerances would have to be so loose that little could be said.
-* Findings are from one machine, an M4 Mac. Other processors take other paths through PyTorch, and CUDA has not been tried.
+* The hunts ran on one machine, an M4 Mac. The scripts in `findings/` give the same results on GitHub's Linux runners, except for the one
+  that needs an Apple GPU. CUDA has not been tried.
 * `torch.compile` is not covered. [NNSmith](https://github.com/ise-uiuc/nnsmith) generates whole models to test compilers.
 
 MIT license.
