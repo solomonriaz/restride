@@ -60,12 +60,12 @@ code, and `python findings/check.py` tells you which of them your version has.
 
 | | what happens | reported? |
 |---|---|---|
-| [`stack`, `cat`](findings/stack_out_row.py) with `out=` | one vector into part of a row, seen as a column: nothing is written | no report found |
-| [`cov`](findings/cov_overwrites_input.py) with weights | overwrites its input with zeros if there is a single observation | no report found |
-| [`conv3d`](findings/conv3d_grouped.py) on the CPU, grouped | wrong by more than 100% for channels-last input and weights that were a 2-D channels-last kernel with a dimension added (builds with oneDNN) | none found for the CPU; [#209027](https://github.com/pytorch/pytorch/issues/209027) is a relative on CUDA |
-| [`scaled_dot_product_attention`](findings/attention_window_query.py) on the CPU | wrong if the queries are sliding windows (`unfold`) over a series, and keys and values are not | no report found |
-| [`select_scatter`, `slice_scatter`, `diagonal_scatter`](findings/scatter_into_windows.py) | on sliding windows, replacing one element changes others | no report found |
-| [`index_copy_`](findings/mps_index_copy_single.py) on Apple GPUs | a write through a one-element view with a step is lost | no report found |
+| [`stack`, `cat`](findings/stack_out_row.py) with `out=` | one vector into part of a row, seen as a column: nothing is written | [#210493](https://github.com/pytorch/pytorch/issues/210493), filed with this tool |
+| [`cov`](findings/cov_overwrites_input.py) with weights | overwrites its input with zeros if there is a single observation | [#210494](https://github.com/pytorch/pytorch/issues/210494), filed with this tool |
+| [`conv3d`](findings/conv3d_grouped.py) on the CPU, grouped | wrong by more than 100% for channels-last input and weights that were a 2-D channels-last kernel with a dimension added (builds with oneDNN) | [#210495](https://github.com/pytorch/pytorch/issues/210495), filed with this tool |
+| [`scaled_dot_product_attention`](findings/attention_window_query.py) on the CPU | wrong if the queries are sliding windows (`unfold`) over a series, and keys and values are not | [#210496](https://github.com/pytorch/pytorch/issues/210496), filed with this tool |
+| [`select_scatter`, `slice_scatter`, `diagonal_scatter`](findings/scatter_into_windows.py) | on sliding windows, replacing one element changes others | [#210497](https://github.com/pytorch/pytorch/issues/210497), filed with this tool |
+| [`index_copy_`](findings/mps_index_copy_single.py) on Apple GPUs | a write through a one-element view with a step is lost | [#210498](https://github.com/pytorch/pytorch/issues/210498), filed with this tool |
 | [`avg_pool3d`](findings/avg_pool3d_out.py) with `out=` | scrambled in a transposed buffer | [#84577](https://github.com/pytorch/pytorch/issues/84577), closed in 2022, still wrong |
 | [`triu`, `tril`](findings/triu_out_batch.py) with `out=` | writes out of bounds if the batch dimensions of the buffer are swapped; can crash Python | [#200542](https://github.com/pytorch/pytorch/issues/200542), fix open |
 | [`lu_solve`](findings/lu_solve_unit_batch.py) | reads the wrong factors after `[:, None]` | [#200599](https://github.com/pytorch/pytorch/issues/200599) |
@@ -75,7 +75,7 @@ code, and `python findings/check.py` tells you which of them your version has.
 | [`batch_norm`](findings/batch_norm_backward.py), backward | wrong gradients for some images of width 1 | [#208365](https://github.com/pytorch/pytorch/issues/208365), [#209309](https://github.com/pytorch/pytorch/issues/209309) |
 | [`gelu`](findings/gelu_out.py) with `out=` | nothing is written to a transposed buffer (builds with oneDNN) | [#209458](https://github.com/pytorch/pytorch/issues/209458) |
 
-"No report found" is the result of a search through PyTorch's issues and pull requests on 20 December 2026, and not a proof.
+The six marked "filed with this tool" had no report that a search of PyTorch's issues and pull requests on 20 December 2026 could find.
 In the nightly build of that day, all but `matmul` are still there.
 PyTorch's developers are after the same kind of bug, see for example this
 [stack of seven fixes](https://github.com/pytorch/pytorch/pull/203893).
