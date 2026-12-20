@@ -2,25 +2,8 @@
  "torch": "2.16.0",
  "reports": [
   {
-   "number": 175084,
-   "date": "2026-02-16",
-   "what": "nll_loss backward refuses transposed images",
-   "op": "nn.functional.nll_loss",
-   "present": true,
-   "hunt": true,
-   "check": true
-  },
-  {
-   "number": 185650,
-   "date": "2026-05-29",
-   "what": "kron refuses a transposed matrix",
-   "op": "kron",
-   "present": true,
-   "hunt": true,
-   "check": true
-  },
-  {
    "number": 192609,
+   "also": 0,
    "date": "2026-08-08",
    "what": "fftfreq into a column",
    "op": "",
@@ -30,6 +13,7 @@
   },
   {
    "number": 199211,
+   "also": 0,
    "date": "2026-09-30",
    "what": "isin refuses a transposed matrix",
    "op": "isin",
@@ -39,6 +23,7 @@
   },
   {
    "number": 200542,
+   "also": 0,
    "date": "2026-10-10",
    "what": "triu and tril into swapped batch dimensions",
    "op": "triu",
@@ -48,6 +33,7 @@
   },
   {
    "number": 200599,
+   "also": 0,
    "date": "2026-10-12",
    "what": "lu_solve with a batch dimension of size 1",
    "op": "linalg.lu_solve",
@@ -57,6 +43,7 @@
   },
   {
    "number": 201719,
+   "also": 0,
    "date": "2026-10-22",
    "what": "matrix_exp refuses a channels-last batch",
    "op": "matrix_exp",
@@ -66,6 +53,7 @@
   },
   {
    "number": 203078,
+   "also": 0,
    "date": "2026-11-02",
    "what": "scatter_add with an expanded index",
    "op": "scatter_add",
@@ -75,6 +63,7 @@
   },
   {
    "number": 203893,
+   "also": 0,
    "date": "2026-11-07",
    "what": "_segment_reduce with a batch dimension of size 1",
    "op": "",
@@ -84,6 +73,7 @@
   },
   {
    "number": 204181,
+   "also": 0,
    "date": "2026-11-10",
    "what": "fill_diagonal_ with wrap on a narrow view",
    "op": "",
@@ -93,6 +83,7 @@
   },
   {
    "number": 204365,
+   "also": 0,
    "date": "2026-11-11",
    "what": "oneDNN batch norm with strided weights",
    "op": "",
@@ -102,6 +93,7 @@
   },
   {
    "number": 205063,
+   "also": 0,
    "date": "2026-11-15",
    "what": "median of an expanded tensor",
    "op": "median",
@@ -111,6 +103,7 @@
   },
   {
    "number": 205497,
+   "also": 0,
    "date": "2026-11-18",
    "what": "fused optimizers with a transposed gradient",
    "op": "",
@@ -120,6 +113,7 @@
   },
   {
    "number": 206219,
+   "also": 0,
    "date": "2026-11-23",
    "what": "matmul, vector @ matrix, into a column",
    "op": "matmul",
@@ -129,6 +123,7 @@
   },
   {
    "number": 206423,
+   "also": 0,
    "date": "2026-11-24",
    "what": "narrow_copy into a transposed buffer",
    "op": "narrow_copy",
@@ -138,6 +133,7 @@
   },
   {
    "number": 207526,
+   "also": 0,
    "date": "2026-12-02",
    "what": "_masked_softmax of a transposed tensor",
    "op": "",
@@ -147,17 +143,9 @@
   },
   {
    "number": 208365,
+   "also": 209309,
    "date": "2026-12-06",
-   "what": "batch_norm backward, channels last with width 1, evaluation",
-   "op": "nn.functional.batch_norm",
-   "present": true,
-   "hunt": true,
-   "check": true
-  },
-  {
-   "number": 209309,
-   "date": "2026-12-12",
-   "what": "batch_norm backward, channels last with width 1, training",
+   "what": "batch_norm backward, channels last with width 1",
    "op": "nn.functional.batch_norm",
    "present": true,
    "hunt": true,
@@ -165,6 +153,7 @@
   },
   {
    "number": 209458,
+   "also": 0,
    "date": "2026-12-14",
    "what": "gelu into a transposed buffer",
    "op": "nn.functional.gelu",
@@ -174,6 +163,7 @@
   },
   {
    "number": 209459,
+   "also": 0,
    "date": "2026-12-14",
    "what": "_softmax.out into a transposed buffer",
    "op": "",
@@ -183,6 +173,7 @@
   },
   {
    "number": 209571,
+   "also": 0,
    "date": "2026-12-14",
    "what": "conv2d backward, grouped, channels last",
    "op": "nn.functional.conv2d",

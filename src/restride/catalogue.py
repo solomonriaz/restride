@@ -168,7 +168,10 @@ def _copies(t: torch.Tensor, dim: int, n: int) -> torch.Tensor:
 def operators() -> list[Operator]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        from torch.testing._internal.common_methods_invocations import op_db
+        try:
+            from torch.testing._internal.common_methods_invocations import op_db
+        except ModuleNotFoundError as e:
+            raise SystemExit(f"PyTorch's test catalogue needs {e.name}. Run: pip install {e.name}") from None
     out: dict[str, Operator] = {}
     for info in op_db:
         name = info.name + (f".{info.variant_test_name}" if info.variant_test_name else "")

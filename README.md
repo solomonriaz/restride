@@ -37,6 +37,19 @@ You pass ordinary tensors. If the result, the gradient, or anything around a ten
 the smallest example it can find. This is what it says about [a softmax that forgets strides](examples/forgets_strides.py):
 
 <!-- example -->
+```
+AssertionError(f"{name} {f.kind} (layout: {odd}): {f.detail}\n\n{script(f, name)}")
+AssertionError: softmax reads out of bounds (layout: gaps): the result depends on what lies around the tensor
+
+import torch
+
+plain = lambda t: t.clone(memory_format=torch.contiguous_format)
+
+x = torch.tensor([1.0, 1234.0, 1234.0, 2.0, 1234.0, 1234.0, 1234.0, 1234.0, 1234.0, 1234.0]).as_strided((1, 2), (2, 3), 0)
+
+print(softmax(x, -1))
+print(softmax(plain(x), -1))  # same numbers, contiguous
+```
 <!-- /example -->
 
 ## What it finds in PyTorch
@@ -83,15 +96,13 @@ other people reported between March and December 2026 and that exist in PyTorch 
 [`validation/reported.py`](validation/reported.py) has the searches, the rules and a demonstration of each.
 
 <!-- recall -->
-* **Told the operator and given ordinary arguments of the right shape, `restride.check` finds 21 of 21.** It is not told which layout causes the trouble.
-* **On its own, a hunt finds 12 of the 14 in PyTorch's catalogue of operators.** The first version found 7, which is why it now makes up shapes. The list was used for that improvement, so expect less on the next one.
+* **Told the operator and given ordinary arguments of the right shape, `restride.check` finds 18 of 18.** It is not told which layout causes the trouble.
+* **On its own, a hunt finds 9 of the 11 that concern an operator in PyTorch's catalogue.** The first version found 5, which is why hunts now make up shapes. The list was used for that improvement, so expect less on the next one.
 
-<details><summary>The 21 reports</summary>
+<details><summary>The 18 bugs</summary>
 
 | reported | | hunt | check |
 |---|---|---|---|
-| [#175084](https://github.com/pytorch/pytorch/issues/175084) | nll_loss backward refuses transposed images | found | found |
-| [#185650](https://github.com/pytorch/pytorch/issues/185650) | kron refuses a transposed matrix | found | found |
 | [#192609](https://github.com/pytorch/pytorch/issues/192609) | fftfreq into a column | not in the catalogue | found |
 | [#199211](https://github.com/pytorch/pytorch/issues/199211) | isin refuses a transposed matrix | found | found |
 | [#200542](https://github.com/pytorch/pytorch/issues/200542) | triu and tril into swapped batch dimensions | found | found |
@@ -106,8 +117,7 @@ other people reported between March and December 2026 and that exist in PyTorch 
 | [#206219](https://github.com/pytorch/pytorch/issues/206219) | matmul, vector @ matrix, into a column | found | found |
 | [#206423](https://github.com/pytorch/pytorch/issues/206423) | narrow_copy into a transposed buffer | found | found |
 | [#207526](https://github.com/pytorch/pytorch/issues/207526) | _masked_softmax of a transposed tensor | not in the catalogue | found |
-| [#208365](https://github.com/pytorch/pytorch/issues/208365) | batch_norm backward, channels last with width 1, evaluation | found | found |
-| [#209309](https://github.com/pytorch/pytorch/issues/209309) | batch_norm backward, channels last with width 1, training | found | found |
+| [#208365](https://github.com/pytorch/pytorch/issues/208365), [#209309](https://github.com/pytorch/pytorch/issues/209309) | batch_norm backward, channels last with width 1 | found | found |
 | [#209458](https://github.com/pytorch/pytorch/issues/209458) | gelu into a transposed buffer | found | found |
 | [#209459](https://github.com/pytorch/pytorch/issues/209459) | _softmax.out into a transposed buffer | not in the catalogue | found |
 | [#209571](https://github.com/pytorch/pytorch/issues/209571) | conv2d backward, grouped, channels last | **missed** | found |

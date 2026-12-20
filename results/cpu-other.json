@@ -12,7 +12,7 @@
  "layouts": 8,
  "operators": 594,
  "exempt": 110,
- "cases": 178241,
+ "cases": 177484,
  "skipped": {
   "AssertionError": 11,
   "NotImplementedError": 2864,
@@ -20,7 +20,7 @@
   "TypeError": 149,
   "ValueError": 15,
   "_LinAlgError": 71,
-  "ill-conditioned": 257,
+  "ill-conditioned": 179,
   "the target has the wrong shape": 188
  },
  "untested": [
@@ -758,7 +758,7 @@
     "gaps"
    ],
    "detail": "cells around tensor -1 were overwritten",
-   "cases": 6,
+   "cases": 5,
    "script": "import torch\n\nx = torch.tensor([[[[True]]], [[[True]]]])\nbuffer = torch.zeros(4, dtype=torch.bool)\nout = buffer.as_strided((2, 1, 1, 1), (2, 1, 1, 1), 0)\n\nright = torch.triu(x)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.triu(x, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
@@ -788,7 +788,7 @@
     "transposed"
    ],
    "detail": "off by 1e+10 of the largest value",
-   "cases": 2,
+   "cases": 3,
    "script": "import torch\n\nx = torch.tensor([[[[True, True, False, True, False]], [[True, True, True, True, False]], [[False, True, False, True, True]], [[False, True, True, False, True]], [[False, True, True, True, False]]], [[[True, True, False, True, False]], [[True, True, True, True, False]], [[False, True, False, True, True]], [[False, True, True, False, True]], [[False, True, True, True, False]]]])\nbuffer = torch.zeros(51, dtype=torch.bool)\nout = buffer.as_strided((2, 5, 1, 5), (25, 1, 5, 5), 0)\n\nright = torch.triu(x)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.triu(x, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
    "tensors": [
     {
