@@ -1,0 +1,527 @@
+{
+ "torch": "2.16.0",
+ "device": "cpu",
+ "dtypes": [
+  "int64",
+  "bool",
+  "complex64"
+ ],
+ "seed": 2,
+ "samples": 6,
+ "layouts": 6,
+ "operators": 594,
+ "exempt": 110,
+ "cases": 38626,
+ "skipped": {
+  "AssertionError": 11,
+  "NotImplementedError": 2825,
+  "RuntimeError": 647,
+  "TypeError": 147,
+  "ValueError": 15,
+  "_LinAlgError": 25,
+  "ill-conditioned": 73,
+  "the target has the wrong shape": 69
+ },
+ "untested": [
+  "arange",
+  "broadcast_shapes",
+  "cdist",
+  "complex",
+  "eye",
+  "frac",
+  "frexp",
+  "full",
+  "grid_sampler_2d",
+  "grid_sampler_3d",
+  "histc",
+  "histogram",
+  "hypot",
+  "igamma",
+  "igammac",
+  "linspace",
+  "log_softmax",
+  "logaddexp2",
+  "logspace",
+  "masked.log_softmax",
+  "masked.softmax",
+  "masked.softmin",
+  "max_pool2d_with_indices_backward",
+  "nanmean",
+  "nanquantile",
+  "native_batch_norm",
+  "native_layer_norm",
+  "nextafter",
+  "nn.functional.adaptive_avg_pool2d",
+  "nn.functional.adaptive_max_pool1d",
+  "nn.functional.adaptive_max_pool2d",
+  "nn.functional.adaptive_max_pool3d",
+  "nn.functional.batch_norm",
+  "nn.functional.batch_norm.without_cudnn",
+  "nn.functional.binary_cross_entropy",
+  "nn.functional.binary_cross_entropy_with_logits",
+  "nn.functional.celu",
+  "nn.functional.cosine_similarity",
+  "nn.functional.cross_entropy",
+  "nn.functional.ctc_loss",
+  "nn.functional.elu",
+  "nn.functional.embedding_bag",
+  "nn.functional.gaussian_nll_loss",
+  "nn.functional.gelu",
+  "nn.functional.glu",
+  "nn.functional.grid_sample",
+  "nn.functional.hardshrink",
+  "nn.functional.hardsigmoid",
+  "nn.functional.hardswish",
+  "nn.functional.hinge_embedding_loss",
+  "nn.functional.huber_loss",
+  "nn.functional.instance_norm",
+  "nn.functional.interpolate.area",
+  "nn.functional.interpolate.bicubic",
+  "nn.functional.interpolate.bilinear",
+  "nn.functional.interpolate.inter-area",
+  "nn.functional.interpolate.linear",
+  "nn.functional.interpolate.nearest",
+  "nn.functional.interpolate.nearest-exact",
+  "nn.functional.interpolate.trilinear",
+  "nn.functional.kl_div",
+  "nn.functional.layer_norm",
+  "nn.functional.leaky_relu",
+  "nn.functional.linear_cross_entropy",
+  "nn.functional.linear_cross_entropy.chunked",
+  "nn.functional.linear_cross_entropy.chunked_none",
+  "nn.functional.logsigmoid",
+  "nn.functional.max_pool1d",
+  "nn.functional.max_pool2d",
+  "nn.functional.max_pool3d",
+  "nn.functional.max_unpool1d",
+  "nn.functional.max_unpool1d.grad",
+  "nn.functional.max_unpool2d",
+  "nn.functional.max_unpool2d.grad",
+  "nn.functional.max_unpool3d",
+  "nn.functional.max_unpool3d.grad",
+  "nn.functional.mish",
+  "nn.functional.mse_loss",
+  "nn.functional.multi_head_attention_forward",
+  "nn.functional.multi_margin_loss",
+  "nn.functional.multilabel_margin_loss",
+  "nn.functional.multilabel_soft_margin_loss",
+  "nn.functional.nll_loss",
+  "nn.functional.pdist",
+  "nn.functional.prelu",
+  "nn.functional.scaled_dot_product_attention",
+  "nn.functional.selu",
+  "nn.functional.smooth_l1_loss",
+  "nn.functional.softmin",
+  "nn.functional.softplus",
+  "nn.functional.softshrink",
+  "nn.functional.upsample_bilinear",
+  "nn.functional.upsample_nearest",
+  "ones",
+  "polar",
+  "quantile",
+  "round.decimals_0",
+  "round.decimals_3",
+  "round.decimals_neg_3",
+  "scalar_tensor",
+  "signal.windows.bartlett",
+  "signal.windows.blackman",
+  "signal.windows.cosine",
+  "signal.windows.exponential",
+  "signal.windows.gaussian",
+  "signal.windows.general_cosine",
+  "signal.windows.general_hamming",
+  "signal.windows.hamming",
+  "signal.windows.hann",
+  "signal.windows.kaiser",
+  "signal.windows.nuttall",
+  "slice_scatter",
+  "softmax",
+  "tril_indices",
+  "triu_indices",
+  "zeros"
+ ],
+ "findings": [
+  {
+   "op": "diagonal_scatter",
+   "mode": "plain",
+   "kind": "wrong result",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "overlapping"
+   ],
+   "detail": "off by 1e+10 of the largest value",
+   "cases": 1,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([-8, 0, 5, 5, 2, 3074457345618258602]).as_strided((3, 3), (1, 1), 0)\ny = torch.tensor([-4, 0, -6])\n\nprint(torch.diagonal_scatter(x, y))\nprint(torch.diagonal_scatter(plain(x), plain(y)))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      3,
+      3
+     ],
+     "stride": [
+      1,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "kron",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "unit dimension with an odd stride"
+   ],
+   "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
+   "cases": 8,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([[-8, 6], [5, 5]])\ny = torch.tensor([1, -7, 3074457345618258602]).as_strided((2, 1), (1, 10), 0)\n\nprint(torch.kron(x, y))\nprint(torch.kron(plain(x), plain(y)))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      1
+     ],
+     "stride": [
+      1,
+      10
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "matmul",
+   "mode": "out",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "RuntimeError: The size of tensor a (2) must match the size of tensor b (4) at non-singleton dimension 1",
+   "cases": 2,
+   "script": "import torch\n\nx = torch.tensor([[[-8], [1]], [[1], [-6]]])\ny = torch.tensor([5])\nbuffer = torch.zeros(5, dtype=torch.int64)\nout = buffer.as_strided((2, 2), (1, 2), 0)\n\nright = torch.matmul(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.matmul(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      2
+     ],
+     "stride": [
+      1,
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "matmul",
+   "mode": "out",
+   "kind": "writes out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps"
+   ],
+   "detail": "cells around tensor -1 were overwritten",
+   "cases": 2,
+   "script": "import torch\n\nx = torch.tensor([5])\ny = torch.tensor([[1, -5]])\nbuffer = torch.zeros(4, dtype=torch.int64)\nout = buffer.as_strided((2,), (2,), 0)\n\nright = torch.matmul(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.matmul(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2
+     ],
+     "stride": [
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "median",
+   "mode": "plain",
+   "kind": "reads out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "expanded"
+   ],
+   "detail": "the result depends on what lies around the tensor",
+   "cases": 2,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([0, 5, 8, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.median(x, dim=-1, keepdim=False))\nprint(torch.median(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      3,
+      3
+     ],
+     "stride": [
+      1,
+      0
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nanmedian",
+   "mode": "plain",
+   "kind": "reads out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "expanded"
+   ],
+   "detail": "the result depends on what lies around the tensor",
+   "cases": 3,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([0, 5, 8, 3074457345618258602]).as_strided((3, 3), (1, 0), 0)\n\nprint(torch.nanmedian(x, dim=-1, keepdim=False))\nprint(torch.nanmedian(plain(x), dim=-1, keepdim=False))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      3,
+      3
+     ],
+     "stride": [
+      1,
+      0
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "narrow_copy",
+   "mode": "out",
+   "kind": "writes out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps",
+    "transposed"
+   ],
+   "detail": "cells around tensor -1 were overwritten",
+   "cases": 16,
+   "script": "import torch\n\nx = torch.tensor([[[-8, 6, 9, 0], [5, 5, 7, 6], [1, -5, 2, -1], [-4, 0, -6, 3]], [[1, -7, -4, -6], [-1, -5, 2, -6], [6, 9, 9, 2], [9, 1, 7, 8]], [[1, -1, -2, -3], [-2, 6, -1, -5], [-6, 2, 3, -2], [-3, -3, -5, 7]], [[5, 0, -4, 1], [-4, -1, -2, 7], [3, -1, 1, -3], [1, -9, -6, -1]]])\nbuffer = torch.zeros(56, dtype=torch.int64)\nout = buffer.as_strided((4, 2, 4), (1, 6, 15), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      4,
+      2,
+      4
+     ],
+     "stride": [
+      1,
+      6,
+      15
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "narrow_copy",
+   "mode": "out",
+   "kind": "wrong result",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "off by 1e+10 of the largest value",
+   "cases": 21,
+   "script": "import torch\n\nx = torch.tensor([[[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]], [[1, 2, -8, 8], [5, -7, -8, 7], [6, -6, 8, 5], [-4, 8, -7, 1]]])\nbuffer = torch.zeros(33, dtype=torch.int64)\nout = buffer.as_strided((4, 2, 4), (8, 1, 2), 0)\n\nright = torch.narrow_copy(x, 1, 2, 2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.narrow_copy(x, 1, 2, 2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      4,
+      2,
+      4
+     ],
+     "stride": [
+      8,
+      1,
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.avg_pool3d",
+   "mode": "out",
+   "kind": "writes out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps",
+    "transposed"
+   ],
+   "detail": "cells around tensor -1 were overwritten",
+   "cases": 10,
+   "script": "import torch\n\nx = torch.tensor([[[[[-5, -5, -5, -5], [-5, -5, -5, -5], [5, 5, 5, 5], [-2, -2, -2, -2]], [[7, 7, 7, 7], [1, 1, 1, 1], [-9, -9, -9, -9], [-5, -5, -5, -5]], [[4, 4, 4, 4], [8, 8, 8, 8], [-8, -8, -8, -8], [-6, -6, -6, -6]], [[-4, -4, -4, -4], [-4, -4, -4, -4], [0, 0, 0, 0], [-2, -2, -2, -2]]]]])\nbuffer = torch.zeros(174, dtype=torch.int64)\nout = buffer.as_strided((1, 1, 5, 5, 5), (125, 125, 5, 37, 1), 0)\n\nright = torch.nn.functional.avg_pool3d(x, 2, stride=1, padding=1, ceil_mode=True, count_include_pad=False, divisor_override=2)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, 2, stride=1, padding=1, ceil_mode=True, count_include_pad=False, divisor_override=2, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      1,
+      1,
+      5,
+      5,
+      5
+     ],
+     "stride": [
+      125,
+      125,
+      5,
+      37,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.avg_pool3d",
+   "mode": "out",
+   "kind": "wrong result",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "off by 1e+10 of the largest value",
+   "cases": 9,
+   "script": "import torch\n\nx = torch.tensor([[[[[-8, 6, 9, 0], [0, 5, 5, 7], [6, 5, 1, -5], [2, -1, 8, -4]], [[0, -6, 3, -5], [9, 2, -5, -2], [-2, 1, -7, -4], [-6, -7, -1, -5]], [[2, -6, -6, 6], [9, 9, 2, 5], [9, 1, 7, 8], [-5, -7, -4, 4]]], [[[7, 5, 1, -1], [-2, -3, 7, -2], [6, -1, -5, -9], [-6, 2, 3, -2]], [[1, -3, -3, -5], [7, 4, 5, -5], [-9, -5, -4, 5], [0, -4, 1, -2]], [[-4, -1, -2, 7], [2, 3, -1, 1], [-3, -3, 1, -9], [-6, -1, -8, -5]]], [[[4, 5, 5, 4], [1, 2, -8, 8], [5, 5, -7, -8], [7, 0, 6, -6]], [[8, 5, -2, -4], [8, -7, 1, -4], [0, -8, 4, 0], [-9, -6, 9, -2]], [[-5, 2, 7, 0], [6, 1, -3, 3], [0, 0, -4, 5], [-5, -8, 6, 2]]]], [[[[5, 2, 1, -7], [-3, -5, -4, 2], [-9, 5, -7, -9], [6, -9, 2, -1]], [[4, 2, -8, -6], [-3, 5, 2, 5], [-4, -6, 5, -8], [0, 3, 8, -9]], [[-4, -3, -8, 0], [8, 5, 4, 2], [-4, 3, -5, -1], [7, -7, 5, 9]]], [[[-7, 0, 5, -8], [-2, 5, 7, -5], [-6, -1, -5, -3], [2, -5, -1, -1]], [[0, 5, 5, 0], [8, 8, -5, -6], [0, -3, 3, 0], [2, -8, -1, 2]], [[7, -6, 4, 8], [4, -1, -4, -6], [-6, -5, 4, 2], [-1, -8, -2, 6]]], [[[7, 7, 5, -4], [-3, 7, 5, 8], [-2, 5, 5, 1], [-7, -4, -3, -1]], [[-9, 0, -1, 1], [-5, -1, -9, 6], [3, 1, 8, 1], [7, -7, 0, 1]], [[7, -6, -1, 8], [7, -5, 2, 7], [-1, 0, -6, 3], [-5, 6, -4, -4]]]]])\nbuffer = torch.zeros(25, dtype=torch.int64)\nout = buffer.as_strided((2, 3, 1, 2, 2), (6, 2, 4, 12, 1), 0)\n\nright = torch.nn.functional.avg_pool3d(x, (2, 2, 2))\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.avg_pool3d(x, (2, 2, 2), out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      3,
+      1,
+      2,
+      2
+     ],
+     "stride": [
+      6,
+      2,
+      4,
+      12,
+      1
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.linear",
+   "mode": "out",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps",
+    "transposed"
+   ],
+   "detail": "RuntimeError: The size of tensor a (2) must match the size of tensor b (4) at non-singleton dimension 1",
+   "cases": 11,
+   "script": "import torch\n\nx = torch.tensor([[[1, 1], [-1, -2]], [[-1, 1], [0, 0]]])\ny = torch.tensor([[0, 0], [-2, -2]])\nz = torch.tensor([1, 0])\nbuffer = torch.zeros(11, dtype=torch.int64)\nout = buffer.as_strided((2, 2, 2), (1, 2, 6), 0)\n\nright = torch.nn.functional.linear(x, y, z)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, z, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2,
+      2,
+      2
+     ],
+     "stride": [
+      1,
+      2,
+      6
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "nn.functional.linear",
+   "mode": "out",
+   "kind": "writes out of bounds",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps"
+   ],
+   "detail": "cells around tensor -1 were overwritten",
+   "cases": 2,
+   "script": "import torch\n\nx = torch.tensor([1, 1])\ny = torch.tensor([[1, -1], [-2, -2]])\nbuffer = torch.zeros(4, dtype=torch.int64)\nout = buffer.as_strided((2,), (2,), 0)\n\nright = torch.nn.functional.linear(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.nn.functional.linear(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      2
+     ],
+     "stride": [
+      2
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "take_along_dim",
+   "mode": "out",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "transposed"
+   ],
+   "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
+   "cases": 10,
+   "script": "import torch\n\nx = torch.tensor([[-8, 6, 9, 0, 0], [5, 5, 7, 6, 5], [1, -5, 2, -1, 8], [-4, 0, -6, 3, -5], [9, 2, -5, -2, -2]])\ny = torch.tensor([0, 4, 1, 3, 1, 0, 4, 1, 3, 1, 3074457345618258602]).as_strided((5, 2), (1, 5), 0)\nbuffer = torch.zeros(11, dtype=torch.int64)\nout = buffer.as_strided((10,), (1,), 0)\n\nright = torch.take_along_dim(x, y)\nview = out[...]  # the same cells, in case the call replaces out's strides\ntorch.take_along_dim(x, y, out=out)\nprint(view)\nprint(right)  # what should be there\nprint(buffer)  # cells that are not part of the view should still be 0\n",
+   "tensors": [
+    {
+     "shape": [
+      5,
+      2
+     ],
+     "stride": [
+      1,
+      5
+     ],
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "op": "take_along_dim",
+   "mode": "plain",
+   "kind": "refuses",
+   "dtype": "int64",
+   "device": "cpu",
+   "layout": [
+    "gaps",
+    "transposed"
+   ],
+   "detail": "RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.",
+   "cases": 10,
+   "script": "import torch\n\nplain = lambda t: t.clone(memory_format=torch.contiguous_format)\n\nx = torch.tensor([[0, 0, 0], [5, 5, 5], [8, 8, 8]])\ny = torch.tensor([0, 4, 1, 3074457345618258602, 3074457345618258602, 0, 4, 1, 3074457345618258602]).as_strided((3, 2), (1, 5), 0)\n\nprint(torch.take_along_dim(x, y))\nprint(torch.take_along_dim(plain(x), plain(y)))  # same numbers, contiguous\n",
+   "tensors": [
+    {
+     "shape": [
+      3,
+      2
+     ],
+     "stride": [
+      1,
+      5
+     ],
+     "offset": 0
+    }
+   ]
+  }
+ ]
+}

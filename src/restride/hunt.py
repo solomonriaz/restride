@@ -1,0 +1,313 @@
+"""Goes through the catalogue looking for trouble, in worker processes that are allowed to die."""
+
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+import random
+import shutil
+import tempfile
+import time
+import traceback
+import warnings
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from .arena import Layout, draw
+from .catalogue import LAST_ONE_WINS, TIES, Operator, operators, variant
+from .oracle import Call, Failure, Layouts, Oracle, Skip
+from .report import script
+from .shrink import shrink
+
+
+@dataclass
+class Finding:
+    op: str
+    mode: str
+    kind: str
+    dtype: str
+    device: str
+    layout: list[str]
+    detail: str
+    cases: int
+    script: str
+    tensors: list[dict[str, Any]] = field(default_factory=list)
+
+    asdict = asdict
+
+
+def random_layouts(call: Call, rng: random.Random) -> Layouts:
+    """A layout for one or more of the call's tensors. The one that is written to must not overlap itself."""
+    leaves, slots = call.leaves()[0], call.slots()
+    if call.mode == "out":
+        slots = [i for i in slots if leaves[i] is not call.kwargs["out"]]
+    updated = call.updated()
+    out: Layouts = {}
+    for i in slots:
+        if rng.random() < (1 if len(slots) == 1 else 0.6):
+            writable = (call.mode == "inplace" and i == slots[0]) or i in updated
+            out[i] = draw(tuple(leaves[i].shape), rng, writable)
+    if call.mode == "out":
+        out[-1] = draw(tuple(call.kwargs["out"].shape), rng, writable=True)
+    return {i: v for i, v in out.items() if not v.is_plain}
+
+
+def _ambiguous(call: Call, layouts: Layouts) -> bool:
+    """Whether several answers are right: because equal values make any of their indices correct, or because
+    several values are sent to the same place and whichever arrives last stays."""
+    if LAST_ONE_WINS.match(call.name):
+        targets = [t for t in (call.leaves()[0][i] for i in call.slots()) if t.dtype in (torch.int32, torch.int64)]
+        return any(t.unique().numel() < t.numel() for t in targets)
+    if not TIES.match(call.name):
+        return False
+    if any(v.shares_cells for v in layouts.values()):
+        return call.name not in ("median", "nanmedian", "kthvalue", "sort", "topk", "mode") or call.mode != "plain"
+    values = [call.leaves()[0][i] for i in call.slots()]
+    return any(t.is_complex() or t.unique().numel() < t.numel() for t in values)
+
+
+def _values_only(call: Call) -> Call:
+    """For (values, indices) results, judge the values: with repeated values any index will do."""
+    fn = call.fn
+    if not TIES.match(call.name) or call.mode != "plain":
+        return call
+    return replace(call, fn=lambda *a, **k: (lambda r: r[0] if isinstance(r, tuple) else r)(fn(*a, **k)))
+
+
+def examine(
+    op: Operator,
+    device: str,
+    dtypes: Sequence[torch.dtype],
+    rng: random.Random,
+    samples: int,
+    layouts: int,
+    log: Any = None,
+) -> Iterator[tuple[str, Any]]:
+    """Yields ("case", None) per comparison, ("skip", reason) and ("failure", (Failure, public name))."""
+    oracle = Oracle(device)
+    for dtype in dtypes:
+        for call in op.calls(dtype, samples):
+            for mode in op.modes(device):
+                if mode == "grad" and not dtype.is_floating_point:
+                    continue
+                v = variant(op, call, mode)
+                if v is None or not v.slots():
+                    continue
+                for _ in range(layouts):
+                    plan = random_layouts(v, rng)
+                    if not plan or _ambiguous(v, plan):
+                        continue
+                    if log:
+                        log(op.name, mode, str(dtype), {k: (x.shape, x.stride, x.offset) for k, x in plan.items()})
+                    try:
+                        f = oracle.check(_values_only(v), plan)
+                    except Skip as e:
+                        yield "skip", str(e).split(":")[0]
+                        break
+                    yield "case", None
+                    if f:
+                        yield "failure", (Failure(v, f.layouts, f.kind, f.detail, f.device, f.got, f.want), f)
+
+
+def _work(*args: Any) -> None:
+    """A mistake in restride must never look like one in PyTorch: pass it on as what it is."""
+    try:
+        _examine_all(*args)
+    except BaseException:
+        args[-1].put(traceback.format_exc())
+        args[-1].close()
+        args[-1].join_thread()
+
+
+def _examine_all(
+    names: list[str], device: str, dtypes: list[str], seed: int, samples: int, layouts: int, path: str, queue: Any
+) -> None:
+    torch.set_num_threads(1)
+    warnings.simplefilter("ignore")
+    wanted, known = set(names), {o.name: o for o in operators()}
+
+    def log(*case: Any) -> None:
+        with open(path, "w") as f:
+            f.write(json.dumps(case, default=str))
+
+    for name in names:
+        op, cases = known[name], 0
+        skips: dict[str, int] = {}
+        found: dict[tuple[str, str], list[Any]] = {}
+        rng = random.Random(f"{seed}/{name}")
+        for what, data in examine(op, device, [getattr(torch, d) for d in dtypes], rng, samples, layouts, log):
+            if what == "case":
+                cases += 1
+            elif what == "skip":
+                skips[data] = skips.get(data, 0) + 1
+            else:
+                call, judged = data
+                key = (call.call.mode, judged.kind)
+                found.setdefault(key, [0, judged, call.call])[0] += 1
+        results = []
+        for (mode, kind), (n, f, _) in found.items():
+            small = shrink(f)
+            results.append(
+                Finding(
+                    name,
+                    mode,
+                    kind,
+                    str(next(t for t in small.call.leaves()[0] if isinstance(t, torch.Tensor)).dtype).removeprefix(
+                        "torch."
+                    ),
+                    device,
+                    sorted({x for v in small.layouts.values() for x in v.features()}),
+                    small.detail,
+                    n,
+                    script(small, op.public_name),
+                    [dict(shape=v.shape, stride=v.stride, offset=v.offset) for v in small.layouts.values()],
+                ).asdict()
+            )
+        queue.put((name, cases, skips, results))
+        wanted.discard(name)
+    queue.put(None)
+
+
+class _Worker:
+    """A process going through a list of operators. It may crash or hang, and the list can be taken over."""
+
+    def __init__(self, shard: list[str], options: tuple[Any, ...], folder: Path) -> None:
+        context = mp.get_context("spawn")
+        self.left, self.heard = list(shard), time.time()
+        self.path = folder / f"{time.time_ns()}.json"
+        self.queue: Any = context.Queue()
+        self.process = context.Process(target=_work, args=(shard, *options, str(self.path), self.queue), daemon=True)
+        self.process.start()
+
+    def results(self) -> Iterator[Any]:
+        while not self.queue.empty():
+            self.heard = time.time()
+            yield self.queue.get()
+
+    def last_case(self) -> str:
+        return self.path.read_text() if self.path.exists() else ""
+
+    def stop(self) -> None:
+        self.process.kill()
+        self.process.join()
+
+
+def hunt(
+    names: Sequence[str] | None = None,
+    device: str = "cpu",
+    dtypes: Sequence[str] = ("float32",),
+    seed: int = 0,
+    samples: int = 8,
+    layouts: int = 6,
+    jobs: int = 4,
+    progress: Callable[[str, int, list[dict[str, Any]]], None] | None = None,
+    patience: float = 180.0,
+) -> dict[str, Any]:
+    """Checks operators by name (default: all that are not exempt). An operator that crashes or hangs its
+    process is reported as such, and the hunt goes on."""
+    known = {o.name: o for o in operators()}
+    if unknown := set(names or ()) - set(known):
+        raise ValueError(f"not in PyTorch's test catalogue: {', '.join(sorted(unknown))}")
+    todo = [n for n in (names or known) if names or not known[n].exempt]
+    cases, skipped, findings, untested = 0, dict[str, int](), list[dict[str, Any]](), list[str]()
+    options = (device, list(dtypes), seed, samples, layouts)
+    folder = Path(tempfile.mkdtemp(prefix="restride-"))
+    workers = [_Worker(shard, options, folder) for i in range(jobs) if (shard := todo[i::jobs])]
+
+    def tell(name: str, n: int, found: list[dict[str, Any]]) -> None:
+        findings.extend(found)
+        if progress:
+            progress(name, n, found)
+
+    while workers:
+        time.sleep(0.05)
+        for w in list(workers):
+            finished = False
+            for item in w.results():
+                if item is None:
+                    finished = True
+                elif isinstance(item, str):
+                    for other in workers:
+                        other.stop()
+                    raise RuntimeError(f"restride failed while checking {w.left[0] if w.left else '?'}:\n{item}")
+                else:
+                    name, n, skips, found = item
+                    w.left.remove(name)
+                    cases += n
+                    if not n:
+                        untested.append(name)
+                    for reason, k in skips.items():
+                        skipped[reason] = skipped.get(reason, 0) + k
+                    tell(name, n, found)
+            hung = time.time() - w.heard > patience
+            if finished:
+                w.process.join()
+                workers.remove(w)
+            elif hung or (not w.process.is_alive() and w.queue.empty()):
+                w.stop()
+                workers.remove(w)
+                name = w.left.pop(0)
+                detail = f"exit code {w.process.exitcode}; last case {w.last_case()}"
+                tell(
+                    name, 0, [Finding(name, "", "hangs" if hung else "crashes", "", device, [], detail, 1, "").asdict()]
+                )
+                if w.left:
+                    workers.append(_Worker(w.left, options, folder))
+    shutil.rmtree(folder, ignore_errors=True)
+    return dict(
+        torch=torch.__version__,
+        device=device,
+        dtypes=list(dtypes),
+        seed=seed,
+        samples=samples,
+        layouts=layouts,
+        operators=len(todo),
+        exempt=sum(bool(o.exempt) for o in known.values()),
+        cases=cases,
+        skipped=dict(sorted(skipped.items())),
+        untested=sorted(untested),
+        findings=sorted(findings, key=lambda f: (f["op"], f["mode"], f["kind"])),
+    )
+
+
+def check(
+    fn: Any,
+    *args: Any,
+    device: str = "cpu",
+    trials: int = 200,
+    seed: int = 0,
+    grad: bool = False,
+    inplace: bool = False,
+    **kwargs: Any,
+) -> None:
+    """Asserts that ``fn`` gives the same answer however its tensor arguments are laid out in memory.
+
+    For your own operators and kernels: ``restride.check(my_softmax, torch.randn(4, 8), -1)``. Raises
+    AssertionError with a shrunken reproduction. ``grad`` checks the backward pass as well; ``inplace`` says that
+    ``fn`` writes to its first argument."""
+    name = getattr(fn, "__qualname__", getattr(fn, "__name__", repr(fn)))
+    modes = ["inplace"] if inplace else ["plain", "grad"] if grad else ["plain"]
+    rng, oracle = random.Random(seed), Oracle(device)
+    for mode in modes:
+        call = Call(name, fn, args, kwargs, mode)  # type: ignore[arg-type]
+        for n in range(trials):
+            plan = random_layouts(call, rng)
+            if not plan:
+                continue
+            try:
+                f = oracle.check(call, plan)
+            except Skip as e:
+                if n == 0:
+                    raise ValueError(f"{name} cannot be checked with these arguments: {e}") from None
+                continue
+            if f:
+                f = shrink(f)
+                odd = ", ".join(sorted({x for v in f.layouts.values() for x in v.features()})) or "contiguous"
+                raise AssertionError(f"{name} {f.kind} when a tensor is {odd}: {f.detail}\n\n{script(f, name)}")
+
+
+__all__ = ["Finding", "Layout", "check", "examine", "hunt", "random_layouts"]
