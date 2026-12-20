@@ -248,6 +248,17 @@ class _Worker:
         self.process.join()
 
 
+def _resolve(name: str, known: dict[str, Operator]) -> str:
+    """The catalogue's name for an operator: "gelu" will do for "nn.functional.gelu"."""
+    if name in known:
+        return name
+    like = [k for k in known if k.endswith(f".{name}")]
+    if len(like) != 1:
+        hint = f", only {' and '.join(like)}" if like else ""
+        raise ValueError(f"not in PyTorch's test catalogue: {name}{hint}")
+    return like[0]
+
+
 def hunt(
     names: Sequence[str] | None = None,
     device: str = "cpu",
@@ -265,9 +276,8 @@ def hunt(
     An operator that crashes or hangs its process is tried again in a fresh one, because memory may have been
     corrupted by another that ran before it. If that dies too it is reported, and the hunt goes on."""
     known = {o.name: o for o in operators()}
-    if unknown := set(names or ()) - set(known):
-        raise ValueError(f"not in PyTorch's test catalogue: {', '.join(sorted(unknown))}")
-    todo = [n for n in (names or known) if names or not known[n].exempt]
+    names = [_resolve(n, known) for n in names or ()]
+    todo = names or [n for n in known if not known[n].exempt]
     cases, skipped, findings, untested = 0, dict[str, int](), list[dict[str, Any]](), list[str]()
     options = (device, list(dtypes), seed, samples, shapes, layouts)
     folder = Path(tempfile.mkdtemp(prefix="restride-"))

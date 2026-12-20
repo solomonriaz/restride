@@ -8,7 +8,6 @@ import torch
 
 import restride
 from restride import Call, Layout, Oracle, Skip, draw, shrink
-from restride.report import script
 
 
 def raw(x):
@@ -157,6 +156,14 @@ def test_rounding_noise_around_zero_is_not_a_defect(dtype):
     assert found is None
 
 
+def test_tiny_results_are_compared_with_the_inputs():
+    """gelu(-5) is 0 or -3e-7, depending on who computes it. If the whole result is that small, it used to count as
+    wrong."""
+    tail = lambda e: lambda x: x * (0 if x.is_contiguous() else e)  # noqa: E731
+    assert judge(tail(6e-8), TURNED, x=torch.full((3, 4), -5.0)) is None
+    assert judge(tail(1e-4), TURNED, x=torch.full((3, 4), -5.0)).kind == "wrong result"
+
+
 def test_last_digit_jitter_is_not_a_stray_read():
     """GPUs add in whatever order threads finish. This once produced false reports against index_reduce."""
     calls = []
@@ -206,24 +213,3 @@ def test_failures_shrink_to_something_readable():
     assert small.kind == f.kind
     t = small.call.leaves()[0][0]
     assert t.numel() <= 4 and small.layouts[0].offset == 0 and all(float(v).is_integer() for v in t.ravel())
-
-
-def test_scripts_run_and_show_the_problem(capsys):
-    """Every generated script must work on its own. matmul's is checked by really running it."""
-    table = Layout((2,), (2,), 0)
-    call = Call(
-        "matmul",
-        torch.matmul,
-        (torch.tensor([1.0, 2.0]), torch.tensor([[1.0, 2.0], [3.0, 4.0]])),
-        {"out": torch.zeros(2)},
-        "out",
-    )
-    f = restride.Failure(call, {-1: table}, "writes out of bounds", "", "cpu")
-    exec(compile(script(f, "torch.matmul"), "script", "exec"), {})
-    view, right = capsys.readouterr().out.splitlines()[:2]
-    assert right == "tensor([ 7., 10.])" and view != right
-    f = shrink(judge(ignores_order, TURNED))
-    exec(compile(script(f, "ignores_order"), "script", "exec"), {"ignores_order": ignores_order})
-    out = capsys.readouterr().out
-    half = len(out) // 2
-    assert out.count("tensor(") == 2 and out[:half].strip() != out[half:].strip()

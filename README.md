@@ -36,18 +36,8 @@ def test_my_softmax():
 You pass ordinary tensors. If the result, the gradient, or anything around a tensor depends on the layout, the test fails with
 the smallest example it can find. This is what it says about [a softmax that forgets strides](examples/forgets_strides.py):
 
-```
-AssertionError: softmax reads out of bounds (layout: gaps): the result depends on what lies around the tensor
-
-import torch
-
-plain = lambda t: t.clone(memory_format=torch.contiguous_format)
-
-x = torch.tensor([1.0, 1234.0, 1234.0, 2.0, 1234.0]).as_strided((2, 1), (3, 1), 0)
-
-print(softmax(x, -1))
-print(softmax(plain(x), -1))  # same numbers, contiguous
-```
+<!-- example -->
+<!-- /example -->
 
 ## What it finds in PyTorch
 
@@ -59,7 +49,7 @@ code, and `python findings/check.py` tells you which of them your version has.
 |---|---|---|
 | [`stack`, `cat`](findings/stack_out_row.py) with `out=` | one vector into part of a row, seen as a column: nothing is written | no report found |
 | [`cov`](findings/cov_overwrites_input.py) with weights | overwrites its input with zeros if there is a single observation | no report found |
-| [`conv3d`](findings/conv3d_grouped.py) on the CPU, grouped | wrong by more than 100% for channels-last input and weights that were a 2-D channels-last kernel with a dimension added (builds with oneDNN) | no report found |
+| [`conv3d`](findings/conv3d_grouped.py) on the CPU, grouped | wrong by more than 100% for channels-last input and weights that were a 2-D channels-last kernel with a dimension added (builds with oneDNN) | none found for the CPU; [#209027](https://github.com/pytorch/pytorch/issues/209027) is a relative on CUDA |
 | [`scaled_dot_product_attention`](findings/attention_window_query.py) on the CPU | wrong if the queries are sliding windows (`unfold`) over a series, and keys and values are not | no report found |
 | [`select_scatter`, `slice_scatter`, `diagonal_scatter`](findings/scatter_into_windows.py) | on sliding windows, replacing one element changes others | no report found |
 | [`index_copy_`](findings/mps_index_copy_single.py) on Apple GPUs | a write through a one-element view with a step is lost | no report found |
@@ -88,9 +78,9 @@ it is skipped. The others need other layouts or other shapes to show.
 
 ## What it misses
 
-Finding bugs says little about how many are left. So here is an answer key that `restride` had no part in: the
-layout bugs that other people reported since February 2026 and that exist in PyTorch 2.16.0 on an M4 Mac
-([`validation/reported.py`](validation/reported.py) has the rules and a demonstration of each).
+Finding bugs says little about how many are left. So here is an answer key that `restride` had no part in: layout bugs that
+other people reported between March and December 2026 and that exist in PyTorch 2.16.0 on an M4 Mac.
+[`validation/reported.py`](validation/reported.py) has the searches, the rules and a demonstration of each.
 
 <!-- recall -->
 * **Told the operator and given ordinary arguments of the right shape, `restride.check` finds 21 of 21.** It is not told which layout causes the trouble.
@@ -150,7 +140,7 @@ pip install "restride[hunt] @ git+https://github.com/solomonriaz/restride"
 restride hunt matmul triu gelu                           # a few operators, seconds
 restride hunt --jobs 8 --json mine.json                  # all of them
 restride hunt --baseline results/cpu-float.json          # only what is new, for trying out another build
-restride show results/cpu-float.json triu                # the script for a finding
+restride show results/cpu-float.json cov                 # the script for a finding
 ```
 
 ## False alarms

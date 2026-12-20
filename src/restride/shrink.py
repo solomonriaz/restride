@@ -22,7 +22,8 @@ def _still_fails(oracle: Oracle, call: Call, layouts: Layouts, like: Failure) ->
         f = oracle.check(call, layouts)
     except Skip:
         return None
-    return f if f and f.kind == like.kind else None
+    # If ordinary numbers around the tensor show the problem, do not settle for a case that takes NaNs.
+    return f if f and f.kind == like.kind and f.poison >= like.poison else None
 
 
 def _resized(call: Call, layouts: Layouts, old: int, new: int) -> tuple[Call, Layouts] | None:

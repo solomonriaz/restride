@@ -10,4 +10,5 @@ def softmax(x, dim):
     return torch.softmax(flat.reshape(x.shape), dim)
 
 
+torch.manual_seed(0)
 restride.check(softmax, torch.randn(4, 8), -1)

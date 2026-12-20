@@ -1,9 +1,13 @@
 """Layout bugs that other people reported against PyTorch: an answer key that restride had no part in.
 
-Collected on 20 December 2026 by searching the issue tracker for silent errors that mention strides, non-contiguous,
-expanded or transposed tensors, opened since February 2026. Kept: single operators on ordinary tensors, on the CPU or an
-Apple GPU, that go wrong in PyTorch 2.16.0 on an M4 Mac. Left out: CUDA, torch.compile, distributed and sparse tensors,
-``out=`` buffers that overlap an input, copies between devices, and reports that do not reproduce here.
+Sources, all from 20 December 2026:
+* the searches below in PyTorch's issue tracker
+* the fixes in pull requests 203893 to 203899, a stack that one of the results belongs to
+
+Kept: single operators on ordinary tensors, on the CPU or an Apple GPU, that go wrong in PyTorch 2.16.0 on an M4 Mac. Left
+out: CUDA, torch.compile, distributed and sparse tensors, ``out=`` buffers that overlap an input, copies between devices, and
+reports that do not reproduce here. Two reports of the same defect count once. Reports that were only found by looking up
+something that restride had already shown are left out as well, such as 185650 (kron): restride finds those by definition.
 
 Each case shows the bug the way it was reported, in ``show``, without any help from restride. ``args`` are ordinary
 contiguous arguments of the same shapes, for :func:`restride.check`, which is not told what the odd layout is.
@@ -12,11 +16,21 @@ contiguous arguments of the same shapes, for :func:`restride.check`, which is no
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import torch
 import torch.nn.functional as F
+
+SILENT = 'is:issue label:"module: correctness (silent)" created:>2026-03-01 '
+SEARCHES = [
+    *(SILENT + words for words in ("stride in:title", "strided", '"non-contiguous"', "noncontiguous", "expanded in:title", "transposed", "overlap in:title")),
+    'is:issue "non-contiguous" in:title wrong created:>2026-03-01',
+    'is:issue "out=" in:title view created:>2026-03-01',
+    'is:issue "out of bounds" in:title stride created:>2026-03-01',
+    "is:pr strides in:title fix created:>2026-07-01",
+    'is:pr "non-contiguous" in:title fix created:>2026-07-01',
+]  # fmt: skip
 
 LAST = torch.channels_last
 f64 = torch.float64
@@ -50,7 +64,10 @@ class Report:
     op: str = ""
     """The operator's name in PyTorch's test catalogue. Empty: not in there, so a hunt cannot find it."""
     mode: str = "plain"
-    kwargs: dict[str, Any] = field(default_factory=dict)
+    silent: bool = True
+    """Whether it gives no error. The others refuse a legal layout."""
+    also: int = 0
+    """Another report of the same defect."""
 
 
 def _into(
@@ -72,10 +89,6 @@ def _conv_args():
 def _show_conv():
     x, w = _conv_args()
     return gradient(_conv, x.to(memory_format=LAST), w.to(memory_format=LAST), at=1), gradient(_conv, x, w, at=1)
-
-
-def _norm_train(x):
-    return F.batch_norm(x, None, None, training=True)
 
 
 def _norm_eval(x):
@@ -163,18 +176,12 @@ def _series(*shape, dtype=torch.float32):
     return torch.arange(1.0, 1 + n, dtype=dtype).reshape(shape)
 
 
-def _nll(x):
-    return F.nll_loss(x, torch.zeros(x.shape[0], *x.shape[2:], dtype=torch.long))
-
-
 REPORTS = [
-    Report(175084, "2026-02-16", "nll_loss backward refuses transposed images", lambda: (gradient(_nll, turned(_series(2, 3, 4, 4))), gradient(_nll, _series(2, 3, 4, 4))), _nll, lambda: (_series(2, 3, 4, 4),), "nn.functional.nll_loss", "grad"),
-    Report(185650, "2026-05-29", "kron refuses a transposed matrix", lambda: _pair(lambda b: torch.kron(_series(3, 4), b), _series(4, 3).t()), torch.kron, lambda: (_series(3, 4), _series(3, 4)), "kron"),
     Report(192609, "2026-08-08", "fftfreq into a column", lambda: _into(torch.fft.fftfreq, torch.zeros(8, 3), lambda b: b[:, 0], 8), torch.fft.fftfreq, lambda: (8,), "", "out"),
-    Report(199211, "2026-09-30", "isin refuses a transposed matrix", lambda: _pair(lambda t: torch.isin(torch.arange(9.0), t), _series(2, 3).t()), torch.isin, lambda: (torch.arange(9.0), _series(3, 2)), "isin"),
+    Report(199211, "2026-09-30", "isin refuses a transposed matrix", lambda: _pair(lambda t: torch.isin(torch.arange(9.0), t), _series(2, 3).t()), torch.isin, lambda: (torch.arange(9.0), _series(3, 2)), "isin", silent=False),
     Report(200542, "2026-10-10", "triu and tril into swapped batch dimensions", lambda: _into(torch.triu, torch.zeros(3, 2, 4, 4), lambda b: b.transpose(0, 1), _series(2, 3, 4, 4)), torch.triu, lambda: (_series(2, 3, 4, 4),), "triu", "out"),
     Report(200599, "2026-10-12", "lu_solve with a batch dimension of size 1", _show_lu, torch.linalg.lu_solve, _lu_args, "linalg.lu_solve"),
-    Report(201719, "2026-10-22", "matrix_exp refuses a channels-last batch", lambda: _pair(torch.matrix_exp, (_series(8, 3, 4, 4) / 400).to(memory_format=LAST)), torch.matrix_exp, lambda: (_series(8, 3, 4, 4) / 400,), "matrix_exp"),
+    Report(201719, "2026-10-22", "matrix_exp refuses a channels-last batch", lambda: _pair(torch.matrix_exp, (_series(8, 3, 4, 4) / 400).to(memory_format=LAST)), torch.matrix_exp, lambda: (_series(8, 3, 4, 4) / 400,), "matrix_exp", silent=False),
     Report(203078, "2026-11-02", "scatter_add with an expanded index", _show_scatter, torch.Tensor.scatter_add, lambda: (torch.zeros(3, 32), 0, torch.tensor([[0] * 16, [2] * 16]), torch.ones(2, 16)), "scatter_add"),
     Report(203893, "2026-11-07", "_segment_reduce with a batch dimension of size 1", _show_segments, lambda x, n: torch._segment_reduce(x, "sum", lengths=n, axis=1), lambda: (_series(4, 1, 3), torch.ones(4, 1, dtype=torch.long))),
     Report(204181, "2026-11-10", "fill_diagonal_ with wrap on a narrow view", _show_fill, lambda t: t.fill_diagonal_(1, wrap=True), lambda: (torch.zeros(7, 2),), "", "inplace"),
@@ -184,8 +191,7 @@ REPORTS = [
     Report(206219, "2026-11-23", "matmul, vector @ matrix, into a column", lambda: _into(torch.matmul, torch.zeros(2, 4), lambda b: b[:, 0], _series(2), _series(2, 2)), torch.matmul, lambda: (_series(2), _series(2, 2)), "matmul", "out"),
     Report(206423, "2026-11-24", "narrow_copy into a transposed buffer", lambda: _into(torch.narrow_copy, torch.zeros(2, 3), torch.t, _series(3, 4), 1, 1, 2), torch.narrow_copy, lambda: (_series(3, 4), 1, 1, 2), "narrow_copy", "out"),
     Report(207526, "2026-12-02", "_masked_softmax of a transposed tensor", _show_masked, torch._masked_softmax, lambda: (_series(4, 6).sin(), torch.arange(24).reshape(4, 6) % 5 == 0, 1)),
-    Report(208365, "2026-12-06", "batch_norm backward, channels last with width 1, evaluation", lambda: _show_norm(_norm_eval, (2, 8, 8, 1)), _norm_eval, lambda: (torch.randn(2, 8, 8, 1),), "nn.functional.batch_norm", "grad"),
-    Report(209309, "2026-12-12", "batch_norm backward, channels last with width 1, training", lambda: _show_norm(_norm_train, (2, 3, 4, 1)), _norm_train, lambda: (torch.randn(2, 3, 4, 1),), "nn.functional.batch_norm", "grad"),
+    Report(208365, "2026-12-06", "batch_norm backward, channels last with width 1", lambda: _show_norm(_norm_eval, (2, 8, 8, 1)), _norm_eval, lambda: (torch.randn(2, 8, 8, 1),), "nn.functional.batch_norm", "grad", also=209309),
     Report(209458, "2026-12-14", "gelu into a transposed buffer", lambda: _into(F.gelu, torch.zeros(4, 2), torch.t, _series(2, 4)), F.gelu, lambda: (_series(2, 4),), "nn.functional.gelu", "out"),
     Report(209459, "2026-12-14", "_softmax.out into a transposed buffer", lambda: _into(_softmax, torch.zeros(4, 2), torch.t, _series(2, 4)), _softmax, lambda: (_series(2, 4),), "", "out"),
     Report(209571, "2026-12-14", "conv2d backward, grouped, channels last", _show_conv, _conv, _conv_args, "nn.functional.conv2d", "grad"),

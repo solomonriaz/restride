@@ -2,9 +2,10 @@
 
 python validation/recall.py results/cpu-*.json
 
-Three questions per report, each answered in a process of its own, since some of these bugs crash Python:
-is the bug in the installed PyTorch, does a hunt with PyTorch's own sample inputs find it (looked up in the given
-result files), and does restride.check find it when it is given ordinary arguments of the right shape?
+Three questions per report. Is the bug in the installed PyTorch? Does restride.check find it when it is given ordinary
+arguments of the right shape? Both are answered in processes of their own, since some of these bugs crash Python. And did a
+hunt find it? That is looked up in the given result files: the same operator, used in the same way (out=, backward, ...), with
+the same kind of failure (silent or a refusal).
 """
 
 from __future__ import annotations
@@ -57,10 +58,15 @@ if __name__ == "__main__":
         report = next(r for r in REPORTS if str(r.number) == sys.argv[2])
         sys.exit(3 if globals()[sys.argv[1]](report) else 0)
 
-    found = {(f["op"], f["mode"]) for p in sys.argv[1:] for f in json.loads(Path(p).read_text())["findings"]}
+    findings = [f for p in sys.argv[1:] for f in json.loads(Path(p).read_text())["findings"]]
+
+    def hunted(r: Report) -> bool | None:
+        mine = [f for f in findings if f["op"] == r.op and f["mode"] in (r.mode, "")]  # "": it crashed
+        return any((f["kind"] != "refuses") == r.silent for f in mine) if r.op else None
+
     with ThreadPoolExecutor(4) as pool:
         rows = [
-            dict(number=r.number, date=r.date, what=r.what, op=r.op, present=a, hunt=(r.op, r.mode) in found if r.op else None, check=b)
+            dict(number=r.number, also=r.also, date=r.date, what=r.what, op=r.op, present=a, hunt=hunted(r), check=b)
             for r, a, b in zip(REPORTS, pool.map(lambda r: alone(r, "present"), REPORTS), pool.map(lambda r: alone(r, "caught"), REPORTS))
         ]  # fmt: skip
     say = {True: "yes", False: "NO", None: "-"}

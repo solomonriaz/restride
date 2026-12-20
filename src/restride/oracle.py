@@ -165,8 +165,9 @@ def _values(x: Any) -> list[Any]:
     ]
 
 
-def spread(a: Sequence[Any], b: Sequence[Any]) -> float:
-    """Largest difference between two results, relative to their size. Infinite if they differ in kind."""
+def spread(a: Sequence[Any], b: Sequence[Any], floor: float = 1e-6) -> float:
+    """Largest difference between two results, relative to their size, or to ``floor`` if they are smaller than that.
+    Infinite if they differ in kind."""
     if len(a) != len(b):
         return float("inf")
     worst = 0.0
@@ -194,7 +195,7 @@ def spread(a: Sequence[Any], b: Sequence[Any]) -> float:
             return float("inf")
         x, y = x[~odd], y[~odd]
         if x.numel():
-            size = max(float(x.abs().max()), float(y.abs().max()), 1e-6)
+            size = max(float(x.abs().max()), float(y.abs().max()), floor)
             worst = max(worst, float((x - y).abs().max()) / size)
     return worst
 
@@ -208,6 +209,15 @@ def _nudged(call: Call, rng: torch.Generator) -> Call:
             noise = 2 * torch.rand(t.shape, generator=rng, dtype=torch.float64) - 1  # float32 would round to nothing
             leaves[i] = (t * (1 + 4 * torch.finfo(t.dtype).eps * noise)).to(t.dtype)
     return call.with_leaves(leaves)
+
+
+def _floor(call: Call) -> float:
+    """Below which size a result is compared with the inputs instead of with itself. Two ways to compute gelu(-5) give 0
+    and -3e-7. That is all the first digits wrong, and yet only the last digit of something multiplied by 5."""
+    sizes = [
+        t.abs()[t.isfinite()] for t in tensors((call.args, call.kwargs)) if t.is_floating_point() or t.is_complex()
+    ]
+    return max([1e-6, *(0.02 * float(t.max()) for t in sizes if t.numel())])
 
 
 class Oracle:
@@ -246,9 +256,10 @@ class Oracle:
         except REFUSALS as e:
             raise Skip(f"{type(e).__name__}: {(str(e).splitlines() or [''])[0][:120]}") from None
         # GPUs add numbers up in whatever order threads finish, so identical calls may differ in the last digits.
-        if _differ(base, other_seed) > _rounding(call):
+        floor = _floor(call)
+        if _differ(base, other_seed, floor) > _rounding(call):
             raise Skip("random, or leaves memory uninitialised")
-        if _differ(base, other_poison) > _rounding(call):
+        if _differ(base, other_poison, floor) > _rounding(call):
             return Failure(
                 call,
                 {},
@@ -262,7 +273,7 @@ class Oracle:
             rough = run(_nudged(call, torch.Generator().manual_seed(0)), {}, 0, self.device)
         except Exception:
             raise Skip("fails for slightly different inputs") from None
-        wobble = _differ(base, rough)
+        wobble = _differ(base, rough, floor)
         if wobble > 1e-3:
             raise Skip("ill-conditioned")
         return base, wobble
@@ -274,7 +285,10 @@ class Oracle:
         if isinstance(standard, Failure):
             return standard
         base, wobble = standard
-        allowed = max(50 * wobble, _rounding(call))
+        allowed, floor = max(50 * wobble, _rounding(call)), _floor(call)
+
+        def off(a: list[Any], b: list[Any]) -> float:
+            return spread(a, b, floor)
 
         def fail(kind: Kind, detail: str, got: Any = None, want: Any = None, poison: int = 1) -> Failure:
             return Failure(call, layouts, kind, detail, self.device, got, want, poison)
@@ -301,9 +315,9 @@ class Oracle:
             # Judge what is in memory, not what the operator says it returned.
             (w,) = written
             want, got = [base.arenas[w].contents()], [[r.arenas[w].contents()] for r in seen]
-        if spread(want, got[0]) > allowed or spread(want, got[1]) > allowed:
-            worse = 1 if spread(want, got[1]) > allowed else 0
-            if spread(got[0], got[1]) > allowed:
+        if off(want, got[0]) > allowed or off(want, got[1]) > allowed:
+            worse = 1 if off(want, got[1]) > allowed else 0
+            if off(got[0], got[1]) > allowed:
                 return fail(
                     "reads out of bounds", "the result depends on what lies around the tensor", got[worse], want, worse
                 )
@@ -315,20 +329,20 @@ class Oracle:
                 return fail("loses a write", "the target was left unchanged", got[0], want)
             return fail(
                 "wrong result",
-                f"off by {min(spread(want, got[worse]), 9.99e9):.2g} of the largest value",
+                f"off by {min(off(want, got[worse]), 9.99e9):.2g} of the largest value",
                 got[worse],
                 want,
                 worse,
             )
         g = [_grads(r) for r in seen]
-        if call.mode == "grad" and (spread(_grads(base), g[0]) > allowed or spread(_grads(base), g[1]) > allowed):
-            worse = 1 if spread(_grads(base), g[1]) > allowed else 0
+        if call.mode == "grad" and (off(_grads(base), g[0]) > allowed or off(_grads(base), g[1]) > allowed):
+            worse = 1 if off(_grads(base), g[1]) > allowed else 0
             return fail("wrong gradient", "the result is right, its gradient is not", g[worse], _grads(base), worse)
         return None
 
 
-def _differ(a: Outcome, b: Outcome) -> float:
-    return max(spread(_values(a.result), _values(b.result)), spread(_grads(a), _grads(b)))
+def _differ(a: Outcome, b: Outcome, floor: float) -> float:
+    return max(spread(_values(a.result), _values(b.result), floor), spread(_grads(a), _grads(b), floor))
 
 
 def _grads(o: Outcome) -> list[Any]:

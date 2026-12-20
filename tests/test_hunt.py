@@ -20,9 +20,10 @@ def test_hunts_are_reproducible():
     assert a == b
 
 
-def test_unknown_names_are_refused():
+def test_names():
     with pytest.raises(ValueError, match="no_such_op"):
         restride.hunt(["no_such_op"])
+    assert restride.hunt(["relu"], samples=1, shapes=0, layouts=1, jobs=1)["cases"]  # short for nn.functional.relu
 
 
 def test_exemptions_have_reasons_and_leave_most_operators_in():

@@ -70,7 +70,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if a.command == "show":
         for f in json.loads(Path(a.file).read_text())["findings"]:
             if not a.ops or f["op"] in a.ops:
-                print(f"# {f['op']} {f['mode']}: {f['kind']}, {f['detail']}\n{f['script']}")
+                print(f"# {f['op']} {f['mode']}: {f['kind']}, {f['detail']}\n{f['script'] or '# no script: it died'}")
         return 0
 
     began, done = time.time(), 0
