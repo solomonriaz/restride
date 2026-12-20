@@ -282,18 +282,20 @@ def check(
     seed: int = 0,
     grad: bool = False,
     inplace: bool = False,
+    out: bool = False,
     **kwargs: Any,
 ) -> None:
     """Asserts that ``fn`` gives the same answer however its tensor arguments are laid out in memory.
 
     For your own operators and kernels: ``restride.check(my_softmax, torch.randn(4, 8), -1)``. Raises
-    AssertionError with a shrunken reproduction. ``grad`` checks the backward pass as well; ``inplace`` says that
-    ``fn`` writes to its first argument."""
+    AssertionError with a shrunken reproduction. ``grad`` checks the backward pass as well, and ``out`` the
+    result written to an ``out=`` argument; ``inplace`` says that ``fn`` writes to its first argument."""
     name = getattr(fn, "__qualname__", getattr(fn, "__name__", repr(fn)))
-    modes = ["inplace"] if inplace else ["plain", "grad"] if grad else ["plain"]
+    modes = ["inplace"] if inplace else ["plain"] + ["grad"] * grad + ["out"] * out
     rng, oracle = random.Random(seed), Oracle(device)
     for mode in modes:
-        call = Call(name, fn, args, kwargs, mode)  # type: ignore[arg-type]
+        extra = {"out": torch.zeros_like(fn(*args, **kwargs), device="cpu")} if mode == "out" else {}
+        call = Call(name, fn, args, kwargs | extra, mode)  # type: ignore[arg-type]
         for n in range(trials):
             plan = random_layouts(call, rng)
             if not plan:
@@ -307,7 +309,7 @@ def check(
             if f:
                 f = shrink(f)
                 odd = ", ".join(sorted({x for v in f.layouts.values() for x in v.features()})) or "contiguous"
-                raise AssertionError(f"{name} {f.kind} when a tensor is {odd}: {f.detail}\n\n{script(f, name)}")
+                raise AssertionError(f"{name} {f.kind} (layout: {odd}): {f.detail}\n\n{script(f, name)}")
 
 
 __all__ = ["Finding", "Layout", "check", "examine", "hunt", "random_layouts"]
