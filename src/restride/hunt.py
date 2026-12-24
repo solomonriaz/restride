@@ -359,23 +359,29 @@ def check(
     name = getattr(fn, "__qualname__", getattr(fn, "__name__", repr(fn)))
     modes = ["inplace"] if inplace else ["plain"] + ["grad"] * grad + ["out"] * out
     rng, oracle = random.Random(seed), Oracle(device)
+    compared = False
     for mode in modes:
         extra = {"out": torch.zeros_like(fn(*args, **kwargs), device="cpu")} if mode == "out" else {}
         call = Call(name, fn, args, kwargs | extra, mode)  # type: ignore[arg-type]
-        for n in range(trials):
+        judged, reason = False, ""
+        for _ in range(trials):
             plan = random_layouts(call, rng)
             if not plan:
                 continue
             try:
                 f = oracle.check(call, plan)
-            except Skip as e:
-                if n == 0:
-                    raise ValueError(f"{name} cannot be checked with these arguments: {e}") from None
+            except Skip as e:  # may be due to this layout: elements that share memory make a matrix singular
+                reason = str(e)
                 continue
+            judged = compared = True
             if f:
                 f = shrink(f)
                 odd = ", ".join(sorted({x for v in f.layouts.values() for x in v.features()})) or "contiguous"
                 raise AssertionError(f"{name} {f.kind} (layout: {odd}): {f.detail}\n\n{script(f, name)}")
+        if reason and not judged:
+            raise ValueError(f"{name} cannot be checked with these arguments: {reason}")
+    if not compared:
+        raise ValueError(f"{name} cannot be checked with these arguments: no tensor to lay out differently")
 
 
 __all__ = ["Finding", "Layout", "check", "examine", "hunt", "random_layouts"]
