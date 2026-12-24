@@ -38,6 +38,8 @@ def caught(r: Report) -> bool:
     except AssertionError as e:
         print(e)
         return True
+    except ValueError:  # cannot be checked here, for instance because this PyTorch was built without oneDNN
+        return False
     return False
 
 

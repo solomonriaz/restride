@@ -207,6 +207,17 @@ def test_check_is_usable_in_a_test_suite():
         restride.check(lambda x: x + torch.rand_like(x), torch.rand(3))
 
 
+def test_the_verdict_does_not_depend_on_the_first_layout():
+    matrix = torch.tensor([[4.0, 1, 0], [1, 3, 1], [0, 1, 5]])
+    for seed in range(20):
+        with pytest.raises(ValueError, match="random"):
+            restride.check(lambda x: x + torch.rand_like(x), torch.rand(4), trials=20, seed=seed)
+        restride.check(torch.linalg.inv, matrix, trials=20, seed=seed)
+    with pytest.raises(ValueError, match="no tensor"):
+        restride.check(lambda n: n + 1, 3)
+    restride.check(torch.arange, 5, out=True)  # takes no tensor, but writes to one
+
+
 def test_failures_shrink_to_something_readable():
     f = judge(ignores_strides, Layout((6, 8), (3, 40), 5), x=torch.rand(6, 8))
     small = shrink(f)
